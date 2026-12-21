@@ -14,6 +14,7 @@ public class RingBall : MonoBehaviour
     public float curveStrength = 1f;
     public float maxCurveRate = 120f;
     public float spinDecay = 1.5f;
+    public float wallSpinCancel = 4f;
 
     public float powerSpeed = 5.897f;
     public float powerSpinMultiplier = 1.8f;
@@ -756,6 +757,7 @@ public class RingBall : MonoBehaviour
         position.y = arena.FloorY + radius;
         velocity = Vector3.Reflect(velocity, normal);
         velocity.y = 0f;
+        spin = Mathf.MoveTowards(spin, 0f, Mathf.Max(0f, wallSpinCancel));
         return true;
     }
 
