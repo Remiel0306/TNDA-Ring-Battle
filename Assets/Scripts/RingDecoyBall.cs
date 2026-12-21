@@ -10,7 +10,7 @@ public class RingDecoyBall : MonoBehaviour
     float radius;
     float speed;
     int bouncesLeft;
-    float pillarLockUntil;
+
 
     public void Init(RingArena ringArena, Vector3 startPosition, Vector3 direction, float decoySpeed, float decoyRadius, Color color, int bounceCount)
     {
@@ -18,7 +18,7 @@ public class RingDecoyBall : MonoBehaviour
         speed = decoySpeed;
         radius = decoyRadius;
         bouncesLeft = Mathf.Max(1, bounceCount);
-        pillarLockUntil = Time.time + 0.12f;
+
         direction.y = 0f;
         if (direction.sqrMagnitude < 0.0001f)
         {
@@ -42,7 +42,7 @@ public class RingDecoyBall : MonoBehaviour
         position.y = arena.FloorY + radius;
         BounceOnWall(ref position);
         BounceGoals(ref position);
-        BouncePillars(ref position);
+
         transform.position = position;
     }
 
@@ -67,19 +67,6 @@ public class RingDecoyBall : MonoBehaviour
     {
         TryWildBox("Player Goal", ref position);
         TryWildBox("Enemy Goal", ref position);
-    }
-
-    void BouncePillars(ref Vector3 position)
-    {
-        RingPillar[] pillars = FindObjectsOfType<RingPillar>();
-        for (int i = 0; i < pillars.Length; i++)
-        {
-            if (pillars[i] != null && Time.time >= pillarLockUntil && pillars[i].TryHit(ref position, radius, ref velocity))
-            {
-                pillarLockUntil = Time.time + 0.12f;
-                CountBounce();
-            }
-        }
     }
 
     void TryWildBox(string objectName, ref Vector3 position)
@@ -131,3 +118,5 @@ public class RingDecoyBall : MonoBehaviour
         renderer.material = material;
     }
 }
+
+

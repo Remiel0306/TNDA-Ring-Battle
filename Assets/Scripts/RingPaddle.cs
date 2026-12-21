@@ -11,27 +11,25 @@ public class RingPaddle : MonoBehaviour
     public float height = 0.35f;
     public float thickness = 0.28f;
     public float inwardOffset = 0.25f;
-    public float followRange = 1.8f;
-    public float fadeRange = 1.2f;
-    public float moveDelay = 0.08f;
+    [Min(1f), Tooltip("Maximum travel along the ring in degrees per second.")]
+    public float maxDegreesPerSecond = 180f;
     public bool lockCursorInRange = true;
     public float cursorSensitivity = 25f;
-    public bool showControlRange = true;
 
     RingArena arena;
     float angle;
     float previousAngle;
-    float angleVelocity;
+
     bool angleReady;
     bool cursorLockActive;
     Vector2 virtualScreenPos;
     Vector3 cursorWorldPos;
     Transform cursorMarker;
-    LineRenderer rangeRing;
+    Transform ghost;
+    Material ghostMaterial;
 
     public float AngularSpeed { get; private set; }
-    public float CursorDistance { get; private set; }
-    public float CursorLimit => followRange + fadeRange;
+
     public float LastLeftPressTime { get; private set; } = -999f;
     public float LastRightPressTime { get; private set; } = -999f;
     public bool LeftPressedThisFrame { get; private set; }
@@ -74,7 +72,7 @@ public class RingPaddle : MonoBehaviour
         toCamera.y = 0f;
         angle = Mathf.Atan2(toCamera.x, toCamera.z);
         previousAngle = angle;
-        angleVelocity = 0f;
+
         angleReady = true;
         ApplyPose();
     }
@@ -93,7 +91,7 @@ public class RingPaddle : MonoBehaviour
             UpdateCursorLock();
             FollowMouse();
             UpdateAngularSpeed();
-            UpdateRangeVisual();
+
         }
         else
         {
@@ -191,7 +189,7 @@ public class RingPaddle : MonoBehaviour
 
         angle = Mathf.Atan2(offset.x, offset.z);
         previousAngle = angle;
-        angleVelocity = 0f;
+
         angleReady = true;
     }
 
@@ -203,6 +201,8 @@ public class RingPaddle : MonoBehaviour
     void OnDisable()
     {
         ReleaseCursorLock();
+        if (ghost) Destroy(ghost.gameObject);
+        if (ghostMaterial) Destroy(ghostMaterial);
     }
 
     void UpdateCursorLock()
@@ -233,7 +233,12 @@ public class RingPaddle : MonoBehaviour
 
         virtualScreenPos.x += Input.GetAxisRaw("Mouse X") * cursorSensitivity;
         virtualScreenPos.y += Input.GetAxisRaw("Mouse Y") * cursorSensitivity;
-        ClampCursorToRange(camera);
+        // Keep the target independent of the paddle while it catches up.
+        Rect viewport = camera.pixelRect;
+        virtualScreenPos.x = Mathf.Clamp(virtualScreenPos.x, viewport.xMin, viewport.xMax);
+        virtualScreenPos.y = Mathf.Clamp(virtualScreenPos.y, viewport.yMin, viewport.yMax);
+        if (TryProject(camera, virtualScreenPos, out Vector3 hit))
+            cursorWorldPos = hit;
         UpdateCursorMarker();
     }
 
@@ -248,37 +253,14 @@ public class RingPaddle : MonoBehaviour
         EnsureCursorMarker();
     }
 
-    void ClampCursorToRange(Camera camera)
+    bool TryProject(Camera camera, Vector2 screen, out Vector3 hit)
     {
-        Ray ray = camera.ScreenPointToRay(virtualScreenPos);
-        Plane floor = new Plane(Vector3.up, new Vector3(0f, arena.FloorY, 0f));
-        if (!floor.Raycast(ray, out float enter))
-        {
-            virtualScreenPos = camera.WorldToScreenPoint(cursorWorldPos);
-            return;
-        }
-
-        Vector3 hit = ray.GetPoint(enter);
-        Vector3 offset = hit - transform.position;
-        offset.y = 0f;
-        float limit = CursorLimit;
-        if (offset.magnitude > limit && offset.sqrMagnitude > 0.0001f)
-        {
-            hit = transform.position + offset.normalized * limit;
-            hit.y = arena.FloorY;
-        }
-
-        cursorWorldPos = hit;
-        cursorWorldPos.y = arena.FloorY;
-        CursorDistance = Vector3.Distance(
-            new Vector3(cursorWorldPos.x, 0f, cursorWorldPos.z),
-            new Vector3(transform.position.x, 0f, transform.position.z));
-        virtualScreenPos = camera.WorldToScreenPoint(cursorWorldPos);
-
-        if (CursorDistance > CursorLimit + 0.05f)
-        {
-            Debug.LogWarning("Cursor lock failed. Distance=" + CursorDistance + " Limit=" + CursorLimit);
-        }
+        Ray ray = camera.ScreenPointToRay(screen);
+        Plane floor = new Plane(Vector3.up, arena.FloorY * Vector3.up);
+        hit = default;
+        if (!floor.Raycast(ray, out float distance)) return false;
+        hit = ray.GetPoint(distance);
+        return true;
     }
 
     void EnsureCursorMarker()
@@ -320,41 +302,6 @@ public class RingPaddle : MonoBehaviour
         cursorMarker.position = cursorWorldPos + Vector3.up * 0.12f;
     }
 
-    void UpdateRangeVisual()
-    {
-        if (!showControlRange)
-        {
-            if (rangeRing != null)
-            {
-                rangeRing.enabled = false;
-            }
-
-            return;
-        }
-
-        if (rangeRing == null)
-        {
-            GameObject ringObject = new GameObject("ControlRange");
-            rangeRing = ringObject.AddComponent<LineRenderer>();
-            rangeRing.loop = true;
-            rangeRing.widthMultiplier = 0.04f;
-            rangeRing.positionCount = 48;
-            rangeRing.material = new Material(Shader.Find("Sprites/Default"));
-            rangeRing.startColor = new Color(1f, 0.9f, 0.2f, 0.8f);
-            rangeRing.endColor = new Color(1f, 0.9f, 0.2f, 0.8f);
-        }
-
-        rangeRing.enabled = true;
-        float limit = CursorLimit;
-        for (int i = 0; i < rangeRing.positionCount; i++)
-        {
-            float t = i / (float)rangeRing.positionCount * Mathf.PI * 2f;
-            Vector3 point = transform.position + new Vector3(Mathf.Cos(t), 0f, Mathf.Sin(t)) * limit;
-            point.y = arena.FloorY + 0.03f;
-            rangeRing.SetPosition(i, point);
-        }
-    }
-
     void ReleaseCursorLock()
     {
         if (!cursorLockActive)
@@ -372,75 +319,58 @@ public class RingPaddle : MonoBehaviour
             cursorMarker = null;
         }
 
-        if (rangeRing != null)
-        {
-            Destroy(rangeRing.gameObject);
-            rangeRing = null;
-        }
     }
 
     void FollowMouse()
     {
-        Camera camera = Camera.main;
-        if (camera == null)
+        Vector3 target = cursorWorldPos;
+        if (!cursorLockActive)
         {
-            return;
+            Camera camera = Camera.main;
+            if (!camera || !TryProject(camera, Input.mousePosition, out target)) return;
         }
-
-        Vector3 hit;
-        if (lockCursorInRange && cursorLockActive)
-        {
-            hit = cursorWorldPos;
-        }
-        else
-        {
-            Ray ray = camera.ScreenPointToRay(Input.mousePosition);
-            Plane floor = new Plane(Vector3.up, new Vector3(0f, arena.FloorY, 0f));
-            if (!floor.Raycast(ray, out float enter))
-            {
-                return;
-            }
-
-            hit = ray.GetPoint(enter);
-        }
-        Vector3 toMouse = hit - transform.position;
-        toMouse.y = 0f;
-
-        float influence = GetFollowInfluence(toMouse.magnitude);
-        if (influence <= 0f)
-        {
-            return;
-        }
-
-        Vector3 offset = hit - arena.Center;
-        offset.y = 0f;
-        if (offset.sqrMagnitude < 0.0001f)
-        {
-            return;
-        }
-
-        float targetAngle = Mathf.Atan2(offset.x, offset.z);
-        float currentDeg = angle * Mathf.Rad2Deg;
-        float targetDeg = targetAngle * Mathf.Rad2Deg;
-        float desiredDeg = Mathf.LerpAngle(currentDeg, targetDeg, influence);
-        float smoothTime = Mathf.Max(0.0001f, moveDelay);
-        angle = Mathf.SmoothDampAngle(currentDeg, desiredDeg, ref angleVelocity, smoothTime) * Mathf.Deg2Rad;
+        MoveTowardCursor(target, Time.deltaTime);
     }
 
-    float GetFollowInfluence(float distance)
+    void MoveTowardCursor(Vector3 target, float dt)
     {
-        if (distance <= followRange)
+        Vector3 offset = target - arena.Center;
+        offset.y = 0f;
+        if (offset.sqrMagnitude < .0001f)
         {
-            return 1f;
+            if (ghost) ghost.gameObject.SetActive(false);
+            return;
         }
+        float desired = Mathf.Atan2(offset.x, offset.z) * Mathf.Rad2Deg;
+        float current = angle * Mathf.Rad2Deg;
+        float step = Mathf.Max(1f, maxDegreesPerSecond) * dt;
+        angle = Mathf.MoveTowardsAngle(current, desired, step) * Mathf.Deg2Rad;
+        ShowTarget(desired);
+    }
 
-        if (fadeRange <= 0.0001f)
+    void ShowTarget(float desired)
+    {
+        float gap = Mathf.Abs(Mathf.DeltaAngle(angle * Mathf.Rad2Deg, desired));
+        if (gap < .5f)
         {
-            return 0f;
+            if (ghost) ghost.gameObject.SetActive(false);
+            return;
         }
-
-        float fadeT = (distance - followRange) / fadeRange;
-        return Mathf.Clamp01(1f - fadeT);
+        if (!ghost)
+        {
+            var marker = new GameObject("Paddle Target");
+            ghost = marker.transform;
+            marker.AddComponent<MeshFilter>().sharedMesh = GetComponent<MeshFilter>().sharedMesh;
+            var mesh = marker.AddComponent<MeshRenderer>();
+            mesh.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mesh.receiveShadows = false;
+            ghostMaterial = new Material(Shader.Find("Sprites/Default"));
+            mesh.sharedMaterial = ghostMaterial;
+        }
+        ghost.gameObject.SetActive(true);
+        ghostMaterial.color = new Color(.32f, .76f, 1f, .36f * Mathf.Clamp01(gap / 6f));
+        SetPose(ghost, desired * Mathf.Deg2Rad);
+        ghost.localScale = transform.localScale;
     }
 
     void ApplyPose()
@@ -450,12 +380,17 @@ public class RingPaddle : MonoBehaviour
             return;
         }
 
+        SetPose(transform, angle);
+    }
+
+    void SetPose(Transform target, float radians)
+    {
         float radius = arena.InnerRadius - thickness * 0.5f - inwardOffset;
         radius = Mathf.Max(0.1f, radius);
-        Vector3 position = arena.Center + new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle)) * radius;
+        Vector3 position = arena.Center + new Vector3(Mathf.Sin(radians), 0f, Mathf.Cos(radians)) * radius;
         position.y = arena.FloorY + height * 0.5f;
-        transform.position = position;
-        transform.rotation = Quaternion.LookRotation(arena.Center - position, Vector3.up);
+        target.position = position;
+        target.rotation = Quaternion.LookRotation(arena.Center - position, Vector3.up);
     }
 
     public bool TryHit(ref Vector3 ballPosition, float ballRadius, ref Vector3 ballVelocity)

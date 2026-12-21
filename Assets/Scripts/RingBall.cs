@@ -6,17 +6,18 @@ using UnityEngine;
 [ExecuteAlways]
 public class RingBall : MonoBehaviour
 {
+    // Serialized speeds retain their original tuning. Scale linear speeds only.
+    public const float SpeedScale = .8f;
     public float radius = 0.2f;
-    public float baseSpeed = 4.5f;
-    public float bounceSpeed = 4.966f;
+    public float baseSpeed = 5f;
+    public float bounceSpeed = 5f;
     public float spinFromPaddle = 1.5f;
     public float maxSpin = 8f;
     public float curveStrength = 1f;
     public float maxCurveRate = 120f;
     public float spinDecay = 1.5f;
-    public float wallSpinCancel = 4f;
 
-    public float powerSpeed = 5.897f;
+    public float powerSpeed = 8.5f;
     public float powerSpinMultiplier = 1.8f;
     public float powerBufferTime = 0.25f;
     public int powerBounceCount = 3;
@@ -24,16 +25,11 @@ public class RingBall : MonoBehaviour
     public float parryBufferTime = 0.1f;
     public float parryFreezeDelay = 0.01f;
     public float parryFreezeDuration = 3f;
-    public float launchSpeedBonus = 3.103f;
+    public float launchSpeedBonus = 8f;
     public float launchAngle = 40f;
 
     public float goalBoostRatio = 0.6f;
     public int goalBoostBounceCount = 4;
-    public int chaosBounceCount = 5;
-    public int chaosReturnBounceCount = 4;
-    public int decoyCount = 5;
-    public float decoyColorFade = 0.35f;
-
     enum BallOwner
     {
         Neutral,
@@ -50,9 +46,21 @@ public class RingBall : MonoBehaviour
     Transform enemyPaddle;
     Transform playerGoal;
     Transform enemyGoal;
-    RingSpeedCube[] speedCubes;
-    RingPillar[] pillars;
-    RingDecoyBall[] decoys;
+    RingPillar pocket;
+    bool inPocket;
+    float releaseTime;
+    Vector3 entryDirection;
+
+    void Sound(RingAudio.Cue cue)
+    {
+        if (arena.TryGetComponent(out RingAudio audio)) audio.Play(cue);
+    }
+
+    RingRotor[] rotors;
+    RingBall primary;
+    const int MaxBalls = 5;
+    RingBall[] volley;
+    int skipFrame = -1;
     Vector3 velocity;
     float spin;
     float currentSpeed;
@@ -60,12 +68,6 @@ public class RingBall : MonoBehaviour
     int boostBounceCount;
     bool playReady;
     BallOwner owner;
-    bool firstReboundArmed;
-    bool chaosActive;
-    int chaosBouncesLeft;
-    float chaosSpeed;
-    float pillarHitLockUntil;
-
     bool contactPending;
     float contactTime;
     int powerBouncesLeft;
@@ -78,8 +80,7 @@ public class RingBall : MonoBehaviour
 
     public float Radius => radius;
     public Vector3 PlanarVelocity => velocity;
-    public bool IsInPlay => playReady && !frozen;
-    public float MaxSpeed => baseSpeed * 2f;
+    public bool IsInPlay => playReady && !frozen && !inPocket;
 
     public static RingBall Spawn(RingArena arena)
     {
@@ -97,20 +98,29 @@ public class RingBall : MonoBehaviour
         return ball;
     }
 
+    RingSpinTrail wake;
+
+    void LateUpdate()
+    {
+        if (!Application.isPlaying || !IsInPlay) return;
+        if (wake == null) wake = new RingSpinTrail();
+        Color team = owner == BallOwner.Player ? PlayerColor :
+            owner == BallOwner.Enemy ? EnemyColor : NeutralColor;
+        wake.Draw(transform.position, radius, team, spin);
+    }
+
+    void OnDisable()
+    {
+        wake?.Clear();
+    }
+
     void OnEnable()
     {
         EnsureBindings();
-        ApplyColor();
+        if (Application.isPlaying && !ballMaterial) ApplyColor();
         ApplyScale();
 
-        if (Application.isPlaying)
-        {
-            BeginPlay();
-        }
-        else
-        {
-            PlaceAtCenter();
-        }
+        if (!Application.isPlaying) PlaceAtCenter();
     }
 
     void Update()
@@ -139,92 +149,73 @@ public class RingBall : MonoBehaviour
             return;
         }
 
+        if (inPocket)
+        {
+            UpdatePocket(Time.time);
+            return;
+        }
+
         if (frozen)
         {
             UpdateFrozen();
             return;
         }
 
-        if (!chaosActive)
-        {
-            ApplyCurve();
-        }
-        else
-        {
-            currentSpeed = chaosSpeed;
-            velocity = velocity.normalized * chaosSpeed;
-        }
+        if (skipFrame == Time.frameCount) return;
+        ApplyCurve();
+        // Small steps keep fast parry shots from skipping the pocket or rims.
+        float dt = Time.deltaTime;
+        int steps = Mathf.Max(1, Mathf.CeilToInt(currentSpeed * dt / radius));
+        for (int i = 0; i < steps; i++)
+            if (!Advance(dt / steps)) break;
+    }
 
-        Vector3 position = transform.position + velocity * Time.deltaTime;
+    bool Advance(float dt)
+    {
+        Vector3 position = transform.position + velocity * dt;
         position.y = arena.FloorY + radius;
-
-        if (HandleGoals(ref position))
-        {
-            transform.position = position;
-            return;
-        }
-
+        if (HandleGoals(ref position)) return false;
         if (BounceOnWall(ref position))
         {
-            if (chaosActive)
-            {
-                RegisterChaosBounce();
-            }
-            else
-            {
-                ConsumeFirstRebound();
-                RegisterBounce();
-                velocity = velocity.normalized * currentSpeed;
-            }
-        }
-        else
-        {
-            KeepInsideArena(ref position);
+            Sound(RingAudio.Cue.Wall);
+            RegisterBounce();
+            velocity = velocity.normalized * currentSpeed;
         }
 
         if (paddle != null && paddle.TryHit(ref position, radius, ref velocity))
         {
-            if (chaosActive)
-            {
-                EndChaosAndStartReturn();
-            }
-
+            Sound(RingAudio.Cue.Paddle);
             SetOwner(BallOwner.Player);
             ApplyPaddleSpin(paddle.AngularSpeed);
             RegisterBounce();
             velocity = velocity.normalized * currentSpeed;
-            position.y = arena.FloorY + radius;
             KeepInsideArena(ref position);
-            firstReboundArmed = true;
             BeginContactWindow();
         }
         else if (RingBoxHit.TryHit(enemyPaddle, ref position, radius, ref velocity))
         {
-            if (chaosActive)
-            {
-                RegisterChaosBounce();
-            }
-            else
-            {
-                ConsumeFirstRebound();
-                SetOwner(BallOwner.Enemy);
-                RegisterBounce();
-                velocity = velocity.normalized * currentSpeed;
-            }
-
-            position.y = arena.FloorY + radius;
+            Sound(RingAudio.Cue.Paddle);
+            SetOwner(BallOwner.Enemy);
+            RegisterBounce();
+            velocity = velocity.normalized * currentSpeed;
             KeepInsideArena(ref position);
             contactPending = false;
         }
 
-        HandleSpeedCubes(ref position);
-        HandlePillars(ref position);
-
+        if (TryVolley(position)) return false;
+        foreach (var rotor in rotors)
+        {
+            if (rotor && rotor.TryHit(ref position, radius, ref velocity, ref spin))
+            {
+                Sound(RingAudio.Cue.Rotor);
+                BeginBoost(velocity.magnitude, goalBoostBounceCount);
+            }
+        }
         ResolveContactWindow();
         UpdateParryFlight(ref position);
-
         transform.position = frozen ? freezePosition : position;
-        transform.Rotate(Vector3.up, spin * Mathf.Rad2Deg * Time.deltaTime, Space.World);
+        transform.Rotate(Vector3.up, spin * Mathf.Rad2Deg * dt, Space.World);
+        return !frozen;
     }
 
     public void Bind(RingArena ringArena, RingPaddle ringPaddle)
@@ -240,17 +231,17 @@ public class RingBall : MonoBehaviour
             return;
         }
 
+        wake?.Clear();
+        inPocket = false;
+        ApplyScale();
         spin = 0f;
-        currentSpeed = baseSpeed;
-        powerPeakSpeed = baseSpeed;
+        currentSpeed = baseSpeed * SpeedScale;
+        powerPeakSpeed = baseSpeed * SpeedScale;
         boostBounceCount = powerBounceCount;
         powerBouncesLeft = 0;
         contactPending = false;
         parryFlight = false;
         frozen = false;
-        firstReboundArmed = false;
-        ClearChaos();
-        DestroyDecoys();
         SetOwner(BallOwner.Neutral);
         PlaceAtCenter();
 
@@ -267,300 +258,109 @@ public class RingBall : MonoBehaviour
 
     bool HandleGoals(ref Vector3 position)
     {
-        if (TryScore(enemyGoal, BallOwner.Player, position) || TryScore(playerGoal, BallOwner.Enemy, position))
+        Transform target = owner == BallOwner.Player ? enemyGoal : playerGoal;
+        if (owner != BallOwner.Neutral && RingBoxHit.Overlaps(target, position, radius))
         {
-            BeginPlay();
-            position = transform.position;
+            Sound(owner == BallOwner.Player ? RingAudio.Cue.Point : RingAudio.Cue.Lost);
+            arena.GetComponent<RingScore>().Award(owner == BallOwner.Player);
+            RingBall root = primary ? primary : this;
+            if (root.volley != null)
+                for (int i = 1; i < root.volley.Length; i++)
+                    if (root.volley[i]) root.volley[i].gameObject.SetActive(false);
+            root.BeginPlay();
+            root.skipFrame = Time.frameCount;
             return true;
         }
 
-        if (BounceChaosGoal(playerGoal, ref position)
-            || BounceChaosGoal(enemyGoal, ref position)
-            || BounceOwnedGoal(playerGoal, BallOwner.Player, ref position)
-            || BounceOwnedGoal(enemyGoal, BallOwner.Enemy, ref position)
-            || BounceNeutralGoal(playerGoal, ref position)
-            || BounceNeutralGoal(enemyGoal, ref position))
+        if (RingBoxHit.TryHit(playerGoal, ref position, radius, ref velocity)
+            || RingBoxHit.TryHit(enemyGoal, ref position, radius, ref velocity))
         {
-            position.y = arena.FloorY + radius;
-            KeepInsideArena(ref position);
+            if (owner == BallOwner.Neutral) RegisterBounce();
+            else BeginBoost(currentSpeed + powerSpeed * goalBoostRatio * SpeedScale, goalBoostBounceCount);
+            velocity = velocity.normalized * currentSpeed;
+            transform.position = position;
+            return true;
         }
-
         return false;
     }
 
-    bool TryScore(Transform goal, BallOwner scoringOwner, Vector3 position)
+    bool TryVolley(Vector3 position)
     {
-        return !chaosActive && owner == scoringOwner && RingBoxHit.Overlaps(goal, position, radius);
-    }
+        if (!pocket || owner == BallOwner.Neutral || !pocket.Contains(position)) return false;
+        if (velocity.sqrMagnitude < .000001f) return false;
 
-    bool BounceOwnedGoal(Transform goal, BallOwner goalOwner, ref Vector3 position)
-    {
-        if (owner != goalOwner || !RingBoxHit.TryHit(goal, ref position, radius, ref velocity))
-        {
-            return false;
-        }
-
-        if (chaosActive)
-        {
-            RegisterChaosBounce();
-        }
-        else
-        {
-            ConsumeFirstRebound();
-            ApplyGoalBoost();
-            velocity = velocity.normalized * currentSpeed;
-        }
-
+        // Keep this ball active while waiting so it still occupies one slot.
+        entryDirection = velocity.normalized;
+        velocity = Vector3.zero;
+        frozen = parryFlight = contactPending = false;
+        wake?.Clear();
+        inPocket = true;
+        releaseTime = Time.time + pocket.splitDelay;
+        Vector3 center = pocket.transform.position;
+        center.y = arena.FloorY + radius;
+        transform.position = center;
+        Sound(RingAudio.Cue.Pocket);
         return true;
     }
 
-    bool BounceNeutralGoal(Transform goal, ref Vector3 position)
+    void UpdatePocket(float now)
     {
-        if (owner != BallOwner.Neutral || !RingBoxHit.TryHit(goal, ref position, radius, ref velocity))
+        float remaining = releaseTime - now;
+        if (remaining > 0)
         {
-            return false;
-        }
-
-        if (chaosActive)
-        {
-            RegisterChaosBounce();
-        }
-        else
-        {
-            ConsumeFirstRebound();
-            RegisterBounce();
-            velocity = velocity.normalized * currentSpeed;
-        }
-
-        return true;
-    }
-
-    bool BounceChaosGoal(Transform goal, ref Vector3 position)
-    {
-        if (!chaosActive || !RingBoxHit.TryHit(goal, ref position, radius, ref velocity))
-        {
-            return false;
-        }
-
-        RegisterChaosBounce();
-        return true;
-    }
-
-    void ApplyGoalBoost()
-    {
-        float boostedSpeed = ClampSpeed(currentSpeed + powerSpeed * goalBoostRatio);
-        BeginBoost(boostedSpeed, goalBoostBounceCount);
-    }
-
-    void HandleSpeedCubes(ref Vector3 position)
-    {
-        if (speedCubes == null || speedCubes.Length == 0)
-        {
-            speedCubes = FindObjectsOfType<RingSpeedCube>();
-        }
-
-        if (speedCubes == null)
-        {
+            float t = Mathf.Clamp01(remaining / Mathf.Max(.001f, pocket.splitDelay));
+            transform.localScale = Vector3.one * (radius * 2f * Mathf.Lerp(.18f, 1f, t * t));
             return;
         }
 
-        for (int i = 0; i < speedCubes.Length; i++)
+        inPocket = false;
+        ApplyScale();
+        RingBall root = primary ? primary : this;
+        if (root.volley == null)
         {
-            RingSpeedCube speedCube = speedCubes[i];
-            if (speedCube == null || !RingBoxHit.TryHit(speedCube.transform, ref position, radius, ref velocity))
-            {
-                continue;
-            }
-
-            if (chaosActive)
-            {
-                RegisterChaosBounce();
-            }
-            else if (firstReboundArmed && owner == BallOwner.Player)
-            {
-                firstReboundArmed = false;
-                ApplySpeedCube();
-                velocity = velocity.normalized * currentSpeed;
-            }
-            else
-            {
-                ConsumeFirstRebound();
-                RegisterBounce();
-                velocity = velocity.normalized * currentSpeed;
-            }
-
-            position.y = arena.FloorY + radius;
-            KeepInsideArena(ref position);
-            return;
+            root.volley = new RingBall[MaxBalls];
+            root.volley[0] = root;
         }
+
+        // The entering ball is always the straight shot. Claim only free slots
+        // at release, including when two balls leave the pocket in one frame.
+        Vector3 center = transform.position;
+        LaunchShot(this, center, 0f);
+        int added = 0;
+        for (int i = 1; i < root.volley.Length && added < 2; i++)
+        {
+            RingBall shot = root.volley[i];
+            if (shot && shot.gameObject.activeSelf) continue;
+            if (!shot)
+            {
+                shot = Instantiate(this);
+                shot.name = "Volley " + i;
+                shot.primary = root;
+                root.volley[i] = shot;
+            }
+            LaunchShot(shot, center, added == 0 ? -pocket.spread : pocket.spread);
+            added++;
+        }
+        Sound(added > 0 ? RingAudio.Cue.Split : RingAudio.Cue.Paddle);
     }
 
-    void HandlePillars(ref Vector3 position)
+    void LaunchShot(RingBall shot, Vector3 center, float angle)
     {
-        if (pillars == null || pillars.Length == 0)
-        {
-            pillars = FindObjectsOfType<RingPillar>();
-        }
-
-        if (pillars == null)
-        {
-            return;
-        }
-
-        for (int i = 0; i < pillars.Length; i++)
-        {
-            RingPillar pillar = pillars[i];
-            if (pillar == null || Time.time < pillarHitLockUntil || !pillar.TryHit(ref position, radius, ref velocity))
-            {
-                continue;
-            }
-
-            pillarHitLockUntil = Time.time + 0.12f;
-
-            if (chaosActive)
-            {
-                RegisterChaosBounce();
-            }
-            else if (firstReboundArmed && owner == BallOwner.Player)
-            {
-                firstReboundArmed = false;
-                StartChaos(position);
-            }
-            else
-            {
-                ConsumeFirstRebound();
-                ApplySpeedCube();
-                velocity = velocity.normalized * currentSpeed;
-            }
-
-            position.y = arena.FloorY + radius;
-            KeepInsideArena(ref position);
-            return;
-        }
-    }
-
-    void ApplySpeedCube()
-    {
-        float goalHitSpeed = ClampSpeed(bounceSpeed + powerSpeed * goalBoostRatio);
-        BeginBoost(goalHitSpeed, goalBoostBounceCount);
-    }
-
-    void ConsumeFirstRebound()
-    {
-        firstReboundArmed = false;
-    }
-
-    void StartChaos(Vector3 position)
-    {
-        chaosActive = true;
-        chaosSpeed = ClampSpeed(powerSpeed + launchSpeedBonus);
-        currentSpeed = chaosSpeed;
-        powerBouncesLeft = 0;
-        chaosBouncesLeft = Mathf.Max(1, chaosBounceCount);
-        WildRedirect();
-        SpawnDecoys(position);
-        RegisterChaosBounce();
-    }
-
-    void RegisterChaosBounce()
-    {
-        if (!chaosActive)
-        {
-            return;
-        }
-
-        currentSpeed = chaosSpeed;
-        WildRedirect();
-        chaosBouncesLeft--;
-        if (chaosBouncesLeft <= 0)
-        {
-            EndChaosAndStartReturn();
-        }
-    }
-
-    void EndChaosAndStartReturn()
-    {
-        if (!chaosActive)
-        {
-            return;
-        }
-
-        chaosActive = false;
-        chaosBouncesLeft = 0;
-        BeginBoost(chaosSpeed, chaosReturnBounceCount);
-        velocity = velocity.normalized * currentSpeed;
-    }
-
-    void ClearChaos()
-    {
-        chaosActive = false;
-        chaosBouncesLeft = 0;
-    }
-
-    void WildRedirect()
-    {
-        Vector2 direction = Random.insideUnitCircle.normalized;
-        if (direction.sqrMagnitude < 0.001f)
-        {
-            direction = Vector2.right;
-        }
-
-        velocity = new Vector3(direction.x, 0f, direction.y) * currentSpeed;
-    }
-
-    void SpawnDecoys(Vector3 position)
-    {
-        DestroyDecoys();
-        int count = Mathf.Max(0, decoyCount);
-        decoys = new RingDecoyBall[count];
-        Color ownerColor = owner == BallOwner.Enemy ? EnemyColor : PlayerColor;
-        Color decoyColor = Color.Lerp(ownerColor, Color.white, Mathf.Clamp01(decoyColorFade));
-
-        for (int i = 0; i < count; i++)
-        {
-            GameObject decoyObject = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            decoyObject.name = "Decoy Ball";
-            Collider decoyCollider = decoyObject.GetComponent<Collider>();
-            if (decoyCollider != null)
-            {
-                Destroy(decoyCollider);
-            }
-
-            Vector2 direction = Random.insideUnitCircle.normalized;
-            if (direction.sqrMagnitude < 0.001f)
-            {
-                direction = Vector2.right;
-            }
-
-            Vector3 start = position + new Vector3(direction.x, 0f, direction.y) * (radius * 4f);
-            start.y = arena.FloorY + radius;
-            RingDecoyBall decoy = decoyObject.AddComponent<RingDecoyBall>();
-            decoy.Init(arena, start, new Vector3(direction.x, 0f, direction.y), chaosSpeed, radius, decoyColor, chaosBounceCount);
-            decoys[i] = decoy;
-        }
-    }
-
-    void DestroyDecoys()
-    {
-        if (decoys == null)
-        {
-            return;
-        }
-
-        for (int i = 0; i < decoys.Length; i++)
-        {
-            if (decoys[i] != null)
-            {
-                Destroy(decoys[i].gameObject);
-            }
-        }
-
-        decoys = null;
+        shot.gameObject.SetActive(true);
+        shot.playReady = true;
+        shot.skipFrame = Time.frameCount;
+        shot.inPocket = shot.frozen = shot.parryFlight = shot.contactPending = false;
+        shot.spin = 0;
+        shot.SetOwner(owner);
+        Vector3 direction = Quaternion.AngleAxis(angle, Vector3.up) * entryDirection;
+        float offset = pocket.radius + .01f + radius * (angle == 0f ? 3f : 2f);
+        shot.transform.position = center + direction * offset;
+        shot.BeginBoost(pocket.shotSpeed * SpeedScale, powerBounceCount);
+        shot.velocity = direction * shot.currentSpeed;
     }
 
     void BeginBoost(float peakSpeed, int bounceCount)
     {
-        peakSpeed = ClampSpeed(peakSpeed);
         powerPeakSpeed = peakSpeed;
         currentSpeed = peakSpeed;
         boostBounceCount = Mathf.Max(1, bounceCount);
@@ -611,7 +411,8 @@ public class RingBall : MonoBehaviour
 
     void ApplyPowerHit()
     {
-        BeginBoost(powerSpeed, powerBounceCount);
+        Sound(RingAudio.Cue.Power);
+        BeginBoost(powerSpeed * SpeedScale, powerBounceCount);
         spin *= powerSpinMultiplier;
         float powerMaxSpin = maxSpin * powerSpinMultiplier;
         spin = Mathf.Clamp(spin, -powerMaxSpin, powerMaxSpin);
@@ -623,6 +424,7 @@ public class RingBall : MonoBehaviour
 
     void StartParry()
     {
+        Sound(RingAudio.Cue.Parry);
         parryFlight = true;
         parryBounceTime = Time.time;
         contactPending = false;
@@ -641,6 +443,7 @@ public class RingBall : MonoBehaviour
             return;
         }
 
+        wake?.Clear();
         frozen = true;
         parryFlight = false;
         freezePosition = position;
@@ -670,10 +473,11 @@ public class RingBall : MonoBehaviour
 
     void LaunchFromParry()
     {
+        Sound(RingAudio.Cue.Power);
         frozen = false;
         SetOwner(BallOwner.Player);
-        BeginBoost(ClampSpeed(powerSpeed + launchSpeedBonus), powerBounceCount);
-        firstReboundArmed = true;
+        BeginBoost((powerSpeed + launchSpeedBonus) * SpeedScale, powerBounceCount);
+
 
         Vector3 direction = paddle != null ? paddle.FaceDirection : Vector3.forward;
         direction.y = 0f;
@@ -698,22 +502,17 @@ public class RingBall : MonoBehaviour
     {
         if (powerBouncesLeft <= 0)
         {
-            currentSpeed = ClampSpeed(bounceSpeed);
+            currentSpeed = bounceSpeed * SpeedScale;
             return;
         }
 
         powerBouncesLeft--;
         float t = 1f - powerBouncesLeft / (float)Mathf.Max(1, boostBounceCount);
-        currentSpeed = ClampSpeed(Mathf.Lerp(powerPeakSpeed, baseSpeed, t));
+        currentSpeed = Mathf.Lerp(powerPeakSpeed, baseSpeed * SpeedScale, t);
         if (powerBouncesLeft <= 0)
         {
-            currentSpeed = baseSpeed;
+            currentSpeed = baseSpeed * SpeedScale;
         }
-    }
-
-    float ClampSpeed(float speed)
-    {
-        return Mathf.Min(speed, MaxSpeed);
     }
 
     void PlaceAtCenter()
@@ -757,7 +556,6 @@ public class RingBall : MonoBehaviour
         position.y = arena.FloorY + radius;
         velocity = Vector3.Reflect(velocity, normal);
         velocity.y = 0f;
-        spin = Mathf.MoveTowards(spin, 0f, Mathf.Max(0f, wallSpinCancel));
         return true;
     }
 
@@ -830,8 +628,11 @@ public class RingBall : MonoBehaviour
             }
         }
 
-        speedCubes = FindObjectsOfType<RingSpeedCube>();
-        pillars = FindObjectsOfType<RingPillar>();
+        if (rotors == null)
+        {
+            rotors = FindObjectsOfType<RingRotor>();
+            pocket = FindObjectOfType<RingPillar>();
+        }
     }
 
     static RingPaddle FindPlayerPaddle()
@@ -881,6 +682,14 @@ public class RingBall : MonoBehaviour
         transform.localScale = Vector3.one * (radius * 2f);
     }
 
+    Material ballMaterial;
+
+    void OnDestroy()
+    {
+        wake?.Dispose();
+        if (ballMaterial && Application.isPlaying) Destroy(ballMaterial);
+    }
+
     void ApplyColor()
     {
         Renderer renderer = GetComponent<Renderer>();
@@ -896,6 +705,7 @@ public class RingBall : MonoBehaviour
         }
 
         Material material = new Material(shader);
+        ballMaterial = material;
         material.color = NeutralColor;
         renderer.material = material;
     }

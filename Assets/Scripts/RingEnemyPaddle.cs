@@ -105,7 +105,22 @@ public class RingEnemyPaddle : MonoBehaviour
         float goalAngle = GoalAngle(enemyGoal);
         float desired = goalAngle;
 
-        if (ball != null && ball.IsInPlay && TryPredictIntercept(out float interceptAngle))
+        float interceptAngle = angle;
+        float earliest = float.PositiveInfinity;
+        RingBall best = null;
+        foreach (var candidate in FindObjectsByType<RingBall>(FindObjectsSortMode.None))
+        {
+            if (!candidate.IsInPlay) continue;
+            ball = candidate;
+            if (TryPredictIntercept(out float intercept, out float eta) && eta < earliest)
+            {
+                earliest = eta;
+                best = candidate;
+                interceptAngle = intercept;
+            }
+        }
+        ball = best;
+        if (best != null)
         {
             float paddleError = Mathf.Abs(Mathf.DeltaAngle(angle * Mathf.Rad2Deg, interceptAngle * Mathf.Rad2Deg));
             float aim = 0f;
@@ -163,8 +178,9 @@ public class RingEnemyPaddle : MonoBehaviour
         smoothTime = 0.12f;
     }
 
-    bool TryPredictIntercept(out float interceptAngle)
+    bool TryPredictIntercept(out float interceptAngle, out float eta)
     {
+        eta = 0;
         interceptAngle = angle;
         if (ball == null || arena == null)
         {
@@ -205,6 +221,7 @@ public class RingEnemyPaddle : MonoBehaviour
 
             if (onGuardSide && nearPaddle && (movingOut || distance >= paddleRadius - 0.12f))
             {
+                eta = (i + 1) * step;
                 interceptAngle = ballAngle;
                 return true;
             }
@@ -274,3 +291,5 @@ public class RingEnemyPaddle : MonoBehaviour
         return (goalAngle * Mathf.Rad2Deg + clamped) * Mathf.Deg2Rad;
     }
 }
+
+
