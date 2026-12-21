@@ -7,15 +7,15 @@ using UnityEngine;
 public class RingBall : MonoBehaviour
 {
     public float radius = 0.2f;
-    public float baseSpeed = 5f;
-    public float bounceSpeed = 5f;
+    public float baseSpeed = 4.5f;
+    public float bounceSpeed = 4.966f;
     public float spinFromPaddle = 1.5f;
     public float maxSpin = 8f;
     public float curveStrength = 1f;
     public float maxCurveRate = 120f;
     public float spinDecay = 1.5f;
 
-    public float powerSpeed = 8.5f;
+    public float powerSpeed = 5.897f;
     public float powerSpinMultiplier = 1.8f;
     public float powerBufferTime = 0.25f;
     public int powerBounceCount = 3;
@@ -23,7 +23,7 @@ public class RingBall : MonoBehaviour
     public float parryBufferTime = 0.1f;
     public float parryFreezeDelay = 0.01f;
     public float parryFreezeDuration = 3f;
-    public float launchSpeedBonus = 8f;
+    public float launchSpeedBonus = 3.103f;
     public float launchAngle = 40f;
 
     public float goalBoostRatio = 0.6f;
@@ -78,6 +78,7 @@ public class RingBall : MonoBehaviour
     public float Radius => radius;
     public Vector3 PlanarVelocity => velocity;
     public bool IsInPlay => playReady && !frozen;
+    public float MaxSpeed => baseSpeed * 2f;
 
     public static RingBall Spawn(RingArena arena)
     {
@@ -346,7 +347,7 @@ public class RingBall : MonoBehaviour
 
     void ApplyGoalBoost()
     {
-        float boostedSpeed = currentSpeed + powerSpeed * goalBoostRatio;
+        float boostedSpeed = ClampSpeed(currentSpeed + powerSpeed * goalBoostRatio);
         BeginBoost(boostedSpeed, goalBoostBounceCount);
     }
 
@@ -439,7 +440,7 @@ public class RingBall : MonoBehaviour
 
     void ApplySpeedCube()
     {
-        float goalHitSpeed = bounceSpeed + powerSpeed * goalBoostRatio;
+        float goalHitSpeed = ClampSpeed(bounceSpeed + powerSpeed * goalBoostRatio);
         BeginBoost(goalHitSpeed, goalBoostBounceCount);
     }
 
@@ -451,7 +452,7 @@ public class RingBall : MonoBehaviour
     void StartChaos(Vector3 position)
     {
         chaosActive = true;
-        chaosSpeed = powerSpeed + launchSpeedBonus;
+        chaosSpeed = ClampSpeed(powerSpeed + launchSpeedBonus);
         currentSpeed = chaosSpeed;
         powerBouncesLeft = 0;
         chaosBouncesLeft = Mathf.Max(1, chaosBounceCount);
@@ -558,6 +559,7 @@ public class RingBall : MonoBehaviour
 
     void BeginBoost(float peakSpeed, int bounceCount)
     {
+        peakSpeed = ClampSpeed(peakSpeed);
         powerPeakSpeed = peakSpeed;
         currentSpeed = peakSpeed;
         boostBounceCount = Mathf.Max(1, bounceCount);
@@ -669,7 +671,7 @@ public class RingBall : MonoBehaviour
     {
         frozen = false;
         SetOwner(BallOwner.Player);
-        BeginBoost(powerSpeed + launchSpeedBonus, powerBounceCount);
+        BeginBoost(ClampSpeed(powerSpeed + launchSpeedBonus), powerBounceCount);
         firstReboundArmed = true;
 
         Vector3 direction = paddle != null ? paddle.FaceDirection : Vector3.forward;
@@ -695,17 +697,22 @@ public class RingBall : MonoBehaviour
     {
         if (powerBouncesLeft <= 0)
         {
-            currentSpeed = bounceSpeed;
+            currentSpeed = ClampSpeed(bounceSpeed);
             return;
         }
 
         powerBouncesLeft--;
         float t = 1f - powerBouncesLeft / (float)Mathf.Max(1, boostBounceCount);
-        currentSpeed = Mathf.Lerp(powerPeakSpeed, baseSpeed, t);
+        currentSpeed = ClampSpeed(Mathf.Lerp(powerPeakSpeed, baseSpeed, t));
         if (powerBouncesLeft <= 0)
         {
             currentSpeed = baseSpeed;
         }
+    }
+
+    float ClampSpeed(float speed)
+    {
+        return Mathf.Min(speed, MaxSpeed);
     }
 
     void PlaceAtCenter()
