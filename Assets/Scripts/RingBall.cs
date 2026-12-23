@@ -17,10 +17,12 @@ public class RingBall : MonoBehaviour
     public float maxCurveRate = 120f;
     public float spinDecay = 1.5f;
 
-    public float powerSpeed = 8.5f;
+    public float powerSpeed = 12f;
     public float powerSpinMultiplier = 1.8f;
     public float powerBufferTime = 0.25f;
     public int powerBounceCount = 3;
+    public int powerStunBounces = 2;
+    public float powerStunSeconds = 1.5f;
 
     public float parryBufferTime = 0.1f;
     public float parryFreezeDelay = 0.01f;
@@ -77,6 +79,9 @@ public class RingBall : MonoBehaviour
     bool contactPending;
     float contactTime;
     int powerBouncesLeft;
+    int powerThreatBounces;
+    BallOwner powerThreatFrom;
+    bool pendingPowerPunish;
 
     bool parryFlight;
     float parryBounceTime;
@@ -192,19 +197,43 @@ public class RingBall : MonoBehaviour
         if (paddle != null && paddle.TryHit(ref position, radius, ref velocity))
         {
             Sound(RingAudio.Cue.Paddle);
+            bool punish = powerThreatBounces > 0 && powerThreatFrom == BallOwner.Enemy;
+            powerThreatBounces = 0;
+            pendingPowerPunish = punish;
             SetOwner(BallOwner.Player);
             ApplyPaddleSpin(paddle.AngularSpeed);
             RegisterBounce();
             velocity = velocity.normalized * currentSpeed;
             KeepInsideArena(ref position);
             BeginContactWindow();
+            if (!contactPending)
+            {
+                FinishPowerPunish();
+            }
         }
         else if (RingBoxHit.TryHit(enemyPaddle, ref position, radius, ref velocity))
         {
             Sound(RingAudio.Cue.Paddle);
+            bool punish = powerThreatBounces > 0 && powerThreatFrom == BallOwner.Player;
+            powerThreatBounces = 0;
+            RingEnemyPaddle enemy = EnemyPaddle();
+            bool parried = punish && enemy != null && enemy.TryParry();
+            if (punish && !parried && enemy != null)
+            {
+                enemy.Stun(powerStunSeconds);
+            }
+
             SetOwner(BallOwner.Enemy);
-            RegisterBounce();
-            velocity = velocity.normalized * currentSpeed;
+            if (!punish && enemy != null && enemy.TryPowerShot())
+            {
+                ApplyEnemyPower();
+            }
+            else
+            {
+                RegisterBounce();
+                velocity = velocity.normalized * currentSpeed;
+            }
+
             KeepInsideArena(ref position);
             contactPending = false;
         }
@@ -251,6 +280,8 @@ public class RingBall : MonoBehaviour
         contactPending = false;
         parryFlight = false;
         frozen = false;
+        powerThreatBounces = 0;
+        pendingPowerPunish = false;
         SetOwner(BallOwner.Neutral);
         PlaceAtCenter();
 
@@ -361,6 +392,8 @@ public class RingBall : MonoBehaviour
         shot.inPocket = shot.frozen = shot.parryFlight = shot.contactPending = false;
         shot.ResetBlackHole(false);
         shot.spin = 0;
+        shot.powerThreatBounces = 0;
+        shot.pendingPowerPunish = false;
         shot.SetOwner(owner);
         Vector3 direction = Quaternion.AngleAxis(angle, Vector3.up) * entryDirection;
         float offset = pocket.radius + .01f + radius * (angle == 0f ? 3f : 2f);
@@ -401,6 +434,7 @@ public class RingBall : MonoBehaviour
             paddle.ConsumeRightClick();
             paddle.ConsumeLeftClick();
             StartParry();
+            pendingPowerPunish = false;
             contactPending = false;
             return;
         }
@@ -410,12 +444,42 @@ public class RingBall : MonoBehaviour
             paddle.ConsumeLeftClick();
             ApplyPowerHit();
             contactPending = false;
+            FinishPowerPunish();
             return;
         }
 
         if (Time.time - contactTime > powerBufferTime)
         {
             contactPending = false;
+            FinishPowerPunish();
+        }
+    }
+
+    void FinishPowerPunish()
+    {
+        if (!pendingPowerPunish || parryFlight || paddle == null)
+        {
+            return;
+        }
+
+        pendingPowerPunish = false;
+        paddle.Stun(powerStunSeconds);
+    }
+
+    RingEnemyPaddle EnemyPaddle()
+    {
+        return enemyPaddle != null ? enemyPaddle.GetComponent<RingEnemyPaddle>() : null;
+    }
+
+    void ApplyEnemyPower()
+    {
+        Sound(RingAudio.Cue.Power);
+        BeginBoost(powerSpeed * SpeedScale, powerBounceCount);
+        powerThreatFrom = BallOwner.Enemy;
+        powerThreatBounces = Mathf.Max(1, powerStunBounces);
+        if (velocity.sqrMagnitude > 0.0001f)
+        {
+            velocity = velocity.normalized * currentSpeed;
         }
     }
 
@@ -423,6 +487,8 @@ public class RingBall : MonoBehaviour
     {
         Sound(RingAudio.Cue.Power);
         BeginBoost(powerSpeed * SpeedScale, powerBounceCount);
+        powerThreatFrom = BallOwner.Player;
+        powerThreatBounces = Mathf.Max(1, powerStunBounces);
         spin *= powerSpinMultiplier;
         float powerMaxSpin = maxSpin * powerSpinMultiplier;
         spin = Mathf.Clamp(spin, -powerMaxSpin, powerMaxSpin);
@@ -510,6 +576,11 @@ public class RingBall : MonoBehaviour
 
     void RegisterBounce()
     {
+        if (powerThreatBounces > 0)
+        {
+            powerThreatBounces--;
+        }
+
         if (powerBouncesLeft <= 0)
         {
             currentSpeed = bounceSpeed * SpeedScale;

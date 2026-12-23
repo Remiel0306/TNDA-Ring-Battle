@@ -1,17 +1,24 @@
 using UnityEngine;
 
 /// <summary>
-/// Rotates both goals clockwise around the arena center.
+/// Keeps both goals still, then swaps them every interval and turns them around the center.
 /// </summary>
 [DefaultExecutionOrder(-5)]
 public class RingGoalRotator : MonoBehaviour
 {
-    public float goalLapSeconds = 6.5f;
+    public float swapSeconds = 15f;
+    public float warningSeconds = 2f;
+    public float swapTurnDegrees = 15f;
+    public float blinkInterval = 0.12f;
 
     RingArena arena;
     GoalOrbit playerGoal;
     GoalOrbit enemyGoal;
+    Renderer[] goalRenderers;
     bool orbitReady;
+    float nextSwapTime;
+    float nextBlinkTime;
+    bool blinkVisible = true;
 
     struct GoalOrbit
     {
@@ -24,6 +31,7 @@ public class RingGoalRotator : MonoBehaviour
     void OnEnable()
     {
         orbitReady = false;
+        blinkVisible = true;
     }
 
     void Update()
@@ -53,12 +61,21 @@ public class RingGoalRotator : MonoBehaviour
             return;
         }
 
-        float lapSeconds = Mathf.Max(0.01f, goalLapSeconds);
-        float deltaAngle = (Mathf.PI * 2f / lapSeconds) * Time.deltaTime;
-        playerGoal.angle += deltaAngle;
-        enemyGoal.angle += deltaAngle;
-        ApplyOrbit(ref playerGoal);
-        ApplyOrbit(ref enemyGoal);
+        float warningStart = nextSwapTime - Mathf.Max(0f, warningSeconds);
+        if (Time.time >= nextSwapTime)
+        {
+            SwapGoals();
+            nextSwapTime = Time.time + Mathf.Max(0.1f, swapSeconds);
+            SetBlinkVisible(true);
+        }
+        else if (Time.time >= warningStart)
+        {
+            UpdateBlink();
+        }
+        else if (!blinkVisible)
+        {
+            SetBlinkVisible(true);
+        }
     }
 
     void BeginOrbit()
@@ -71,8 +88,60 @@ public class RingGoalRotator : MonoBehaviour
             return;
         }
 
+        goalRenderers = CollectRenderers();
+        nextSwapTime = Time.time + Mathf.Max(0.1f, swapSeconds);
         ApplyOrbit(ref playerGoal);
         ApplyOrbit(ref enemyGoal);
+        SetBlinkVisible(true);
+    }
+
+    void SwapGoals()
+    {
+        float playerAngle = playerGoal.angle;
+        playerGoal.angle = enemyGoal.angle;
+        enemyGoal.angle = playerAngle;
+
+        float turn = (Random.value < 0.5f ? -1f : 1f) * swapTurnDegrees * Mathf.Deg2Rad;
+        playerGoal.angle += turn;
+        enemyGoal.angle += turn;
+
+        ApplyOrbit(ref playerGoal);
+        ApplyOrbit(ref enemyGoal);
+    }
+
+    void UpdateBlink()
+    {
+        if (Time.time < nextBlinkTime)
+        {
+            return;
+        }
+
+        nextBlinkTime = Time.time + Mathf.Max(0.04f, blinkInterval);
+        SetBlinkVisible(!blinkVisible);
+    }
+
+    void SetBlinkVisible(bool visible)
+    {
+        blinkVisible = visible;
+        if (goalRenderers == null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < goalRenderers.Length; i++)
+        {
+            if (goalRenderers[i] != null)
+            {
+                goalRenderers[i].enabled = visible;
+            }
+        }
+    }
+
+    Renderer[] CollectRenderers()
+    {
+        Renderer playerRenderer = playerGoal.transform != null ? playerGoal.transform.GetComponent<Renderer>() : null;
+        Renderer enemyRenderer = enemyGoal.transform != null ? enemyGoal.transform.GetComponent<Renderer>() : null;
+        return new[] { playerRenderer, enemyRenderer };
     }
 
     GoalOrbit CaptureGoal(string goalName)

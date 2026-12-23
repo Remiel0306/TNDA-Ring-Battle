@@ -15,12 +15,18 @@ public class RingPaddle : MonoBehaviour
     public float maxDegreesPerSecond = 180f;
     public bool lockCursorInRange = true;
     public float cursorSensitivity = 25f;
+    public bool enableArrowKeys = true;
+    public float keyDegreesPerSecond = 220f;
+    public float stunSpeedScale = 0.35f;
+
+    float stunUntil;
 
     RingArena arena;
     float angle;
     float previousAngle;
 
     bool angleReady;
+    bool buttonMode;
     bool cursorLockActive;
     Vector2 virtualScreenPos;
     Vector3 cursorWorldPos;
@@ -34,6 +40,12 @@ public class RingPaddle : MonoBehaviour
     public float LastRightPressTime { get; private set; } = -999f;
     public bool LeftPressedThisFrame { get; private set; }
     public Vector3 FaceDirection => transform.forward;
+    public bool Stunned => Time.time < stunUntil;
+
+    public void Stun(float seconds)
+    {
+        stunUntil = Mathf.Max(stunUntil, Time.time + Mathf.Max(0f, seconds));
+    }
 
     public static RingPaddle Spawn(RingArena arena)
     {
@@ -87,10 +99,21 @@ public class RingPaddle : MonoBehaviour
 
         if (Application.isPlaying)
         {
-            ReadClicks();
-            UpdateCursorLock();
-            FollowMouse();
+            UpdateControlMode();
+            if (buttonMode)
+            {
+                ReadKeyboardPower();
+                MoveWithArrowKeys();
+            }
+            else
+            {
+                ReadMouseClicks();
+                UpdateCursorLock();
+                FollowMouse();
+            }
+
             UpdateAngularSpeed();
+            ApplyStunColor();
 
         }
         else
@@ -122,7 +145,7 @@ public class RingPaddle : MonoBehaviour
         arena = ringArena;
     }
 
-    void ReadClicks()
+    void ReadMouseClicks()
     {
         LeftPressedThisFrame = Input.GetMouseButtonDown(0);
         if (LeftPressedThisFrame)
@@ -133,6 +156,15 @@ public class RingPaddle : MonoBehaviour
         if (Input.GetMouseButtonDown(1))
         {
             LastRightPressTime = Time.time;
+        }
+    }
+
+    void ReadKeyboardPower()
+    {
+        LeftPressedThisFrame = Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.DownArrow);
+        if (LeftPressedThisFrame)
+        {
+            LastLeftPressTime = Time.time;
         }
     }
 
@@ -321,6 +353,123 @@ public class RingPaddle : MonoBehaviour
 
     }
 
+    void UpdateControlMode()
+    {
+        if (!enableArrowKeys)
+        {
+            buttonMode = false;
+            return;
+        }
+
+        bool moveKeyHeld = Input.GetKey(KeyCode.LeftArrow) || Input.GetKey(KeyCode.RightArrow);
+        if (moveKeyHeld)
+        {
+            EnterButtonMode();
+            return;
+        }
+
+        if (!buttonMode)
+        {
+            return;
+        }
+
+        bool mouseClicked = Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1);
+        if (!mouseClicked)
+        {
+            return;
+        }
+
+        SyncCursorToPaddle();
+        LastLeftPressTime = -999f;
+        LastRightPressTime = -999f;
+        LeftPressedThisFrame = false;
+        buttonMode = false;
+    }
+
+    void EnterButtonMode()
+    {
+        if (!buttonMode)
+        {
+            LastLeftPressTime = -999f;
+            LastRightPressTime = -999f;
+            LeftPressedThisFrame = false;
+        }
+
+        buttonMode = true;
+        if (ghost)
+        {
+            ghost.gameObject.SetActive(false);
+        }
+    }
+
+    void SyncCursorToPaddle()
+    {
+        Camera camera = Camera.main;
+        if (camera == null || arena == null)
+        {
+            return;
+        }
+
+        cursorWorldPos = transform.position;
+        cursorWorldPos.y = arena.FloorY;
+        virtualScreenPos = camera.WorldToScreenPoint(cursorWorldPos);
+    }
+
+    bool MoveWithArrowKeys()
+    {
+        if (!enableArrowKeys || !angleReady)
+        {
+            return false;
+        }
+
+        float input = 0f;
+        if (Input.GetKey(KeyCode.LeftArrow))
+        {
+            input -= 1f;
+        }
+
+        if (Input.GetKey(KeyCode.RightArrow))
+        {
+            input += 1f;
+        }
+
+        if (Mathf.Abs(input) < 0.01f)
+        {
+            return false;
+        }
+
+        float screenSign = ScreenTurnSign();
+        float step = input * screenSign * Mathf.Max(1f, keyDegreesPerSecond) * StunScale() * Time.deltaTime;
+        angle += step * Mathf.Deg2Rad;
+        if (ghost)
+        {
+            ghost.gameObject.SetActive(false);
+        }
+
+        return true;
+    }
+
+    float ScreenTurnSign()
+    {
+        Camera camera = Camera.main;
+        if (camera == null)
+        {
+            return 1f;
+        }
+
+        Vector3 camRight = camera.transform.right;
+        camRight.y = 0f;
+        if (camRight.sqrMagnitude < 0.0001f)
+        {
+            return 1f;
+        }
+
+        camRight.Normalize();
+        Vector3 tangent = new Vector3(Mathf.Cos(angle), 0f, -Mathf.Sin(angle));
+        float along = Vector3.Dot(tangent, camRight);
+        return along >= 0f ? 1f : -1f;
+    }
+
     void FollowMouse()
     {
         Vector3 target = cursorWorldPos;
@@ -343,7 +492,7 @@ public class RingPaddle : MonoBehaviour
         }
         float desired = Mathf.Atan2(offset.x, offset.z) * Mathf.Rad2Deg;
         float current = angle * Mathf.Rad2Deg;
-        float step = Mathf.Max(1f, maxDegreesPerSecond) * dt;
+        float step = Mathf.Max(1f, maxDegreesPerSecond) * StunScale() * dt;
         angle = Mathf.MoveTowardsAngle(current, desired, step) * Mathf.Deg2Rad;
         ShowTarget(desired);
     }
@@ -441,6 +590,24 @@ public class RingPaddle : MonoBehaviour
         ballVelocity = Vector3.Reflect(ballVelocity, normal);
         ballVelocity.y = 0f;
         return true;
+    }
+
+    float StunScale()
+    {
+        return Stunned ? Mathf.Clamp(stunSpeedScale, 0.05f, 1f) : 1f;
+    }
+
+    void ApplyStunColor()
+    {
+        Renderer renderer = GetComponent<Renderer>();
+        if (renderer == null || renderer.material == null)
+        {
+            return;
+        }
+
+        renderer.material.color = Stunned
+            ? Color.Lerp(new Color(0.2f, 0.55f, 0.95f), new Color(0.75f, 0.75f, 0.8f), 0.65f)
+            : new Color(0.2f, 0.55f, 0.95f);
     }
 
     void ApplyColor()

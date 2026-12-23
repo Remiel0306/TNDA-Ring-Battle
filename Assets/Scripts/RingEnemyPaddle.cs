@@ -16,6 +16,10 @@ public class RingEnemyPaddle : MonoBehaviour
     public EnemyStrength strength = EnemyStrength.Normal;
     public float inwardOffset = 0.15f;
     public float guardArc = 75f;
+    public float stunSeconds = 1.5f;
+    public float stunSpeedScale = 0.35f;
+
+    float stunUntil;
 
     RingArena arena;
     RingBall ball;
@@ -58,6 +62,77 @@ public class RingEnemyPaddle : MonoBehaviour
 
         MoveTowardTarget();
         ApplyPose();
+        ApplyStunColor();
+    }
+
+    public bool Stunned => Time.time < stunUntil;
+
+    public void Stun(float seconds)
+    {
+        stunUntil = Mathf.Max(stunUntil, Time.time + Mathf.Max(0f, seconds));
+    }
+
+    public bool TryParry()
+    {
+        if (Stunned)
+        {
+            return false;
+        }
+
+        return Random.value < ParryChance();
+    }
+
+    public bool TryPowerShot()
+    {
+        if (Stunned)
+        {
+            return false;
+        }
+
+        return Random.value < PowerChance();
+    }
+
+    float ParryChance()
+    {
+        if (strength == EnemyStrength.Weak)
+        {
+            return 0.2f;
+        }
+
+        if (strength == EnemyStrength.Strong)
+        {
+            return 0.65f;
+        }
+
+        return 0.4f;
+    }
+
+    float PowerChance()
+    {
+        if (strength == EnemyStrength.Weak)
+        {
+            return 0.18f;
+        }
+
+        if (strength == EnemyStrength.Strong)
+        {
+            return 0.55f;
+        }
+
+        return 0.35f;
+    }
+
+    void ApplyStunColor()
+    {
+        Renderer renderer = GetComponent<Renderer>();
+        if (renderer == null || renderer.material == null)
+        {
+            return;
+        }
+
+        renderer.material.color = Stunned
+            ? Color.Lerp(new Color(0.9f, 0.2f, 0.2f), new Color(0.75f, 0.75f, 0.8f), 0.65f)
+            : new Color(0.9f, 0.2f, 0.2f);
     }
 
     void EnsureBindings()
@@ -147,7 +222,8 @@ public class RingEnemyPaddle : MonoBehaviour
 
         float currentDeg = angle * Mathf.Rad2Deg;
         float targetDeg = targetAngle * Mathf.Rad2Deg;
-        float nextDeg = Mathf.SmoothDampAngle(currentDeg, targetDeg, ref angleVelocity, smoothTime, maxSpeed * Mathf.Rad2Deg);
+        float stunScale = Stunned ? Mathf.Clamp(stunSpeedScale, 0.05f, 1f) : 1f;
+        float nextDeg = Mathf.SmoothDampAngle(currentDeg, targetDeg, ref angleVelocity, smoothTime, maxSpeed * stunScale * Mathf.Rad2Deg);
         angle = nextDeg * Mathf.Deg2Rad;
         angle = ClampToGuard(angle, GoalAngle(enemyGoal));
     }
