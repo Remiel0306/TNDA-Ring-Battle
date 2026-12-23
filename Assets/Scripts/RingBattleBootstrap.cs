@@ -25,6 +25,7 @@ public static class RingBattleBootstrap
         }
 
         EnsureEnemyPaddle();
+        EnsureBlackHole();
 
         RingBall ball = Object.FindObjectOfType<RingBall>();
         if (ball == null)
@@ -35,6 +36,17 @@ public static class RingBattleBootstrap
         {
             ball.Bind(arena, paddle);
         }
+    }
+
+    static void EnsureBlackHole()
+    {
+        if (Object.FindObjectOfType<RingBlackHole>() != null)
+        {
+            return;
+        }
+
+        GameObject hole = new GameObject("Black Hole");
+        hole.AddComponent<RingBlackHole>();
     }
 
     static void EnsureEnemyPaddle()
