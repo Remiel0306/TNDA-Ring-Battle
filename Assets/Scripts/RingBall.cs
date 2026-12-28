@@ -59,6 +59,13 @@ public class RingBall : MonoBehaviour
     void Sound(RingAudio.Cue cue)
     {
         if (arena.TryGetComponent(out RingAudio audio)) audio.Play(cue);
+        if (cue == RingAudio.Cue.Wall || cue == RingAudio.Cue.Paddle || cue == RingAudio.Cue.Power ||
+            cue == RingAudio.Cue.Split || cue == RingAudio.Cue.Rotor)
+        {
+            Color tint = owner == BallOwner.Player ? PlayerColor :
+                owner == BallOwner.Enemy ? EnemyColor : NeutralColor;
+            wake?.Flash(transform.position, tint, cue == RingAudio.Cue.Power || cue == RingAudio.Cue.Split);
+        }
     }
 
     RingRotor[] rotors;
@@ -822,7 +829,7 @@ public class RingBall : MonoBehaviour
             return;
         }
 
-        Shader shader = Shader.Find("Standard");
+        Shader shader = rails ? rails : Shader.Find("Standard");
         if (shader == null)
         {
             shader = Shader.Find("Diffuse");
@@ -830,14 +837,17 @@ public class RingBall : MonoBehaviour
 
         Material material = new Material(shader);
         ballMaterial = material;
-        material.EnableKeyword("_EMISSION");
+        if (rails)
+        {
+            material.SetFloat("_Orb", 1);
+            material.renderQueue = 3010;
+        }
         material.color = NeutralColor;
         renderer.material = material;
     }
 
     void SetBallColor(Color color)
     {
-        if (ballMaterial) ballMaterial.SetColor("_EmissionColor", color * .66f);
         Renderer renderer = GetComponent<Renderer>();
         if (renderer != null && renderer.material != null)
         {

@@ -1,15 +1,28 @@
-# TNDA Ring Battle ｜ 星際競技場
+# TNDA Ring Battle · Galaxy
 
-在行星之間與 AI 對戰。沿著橙色箭頭把球送進黑洞，或借用三角行星的綠色斥力場繞開對手。
+一款單人對戰 AI 的 360° 太空球賽。你操控青藍色琉璃拍，沿圓周守住自己的球門。黑洞出現時，把球打進核心就能分三路進攻。換成三角行星後，同一條路線會被斥力推開。
 
-**單人對戰 AI** · Unity **2022.3.62f3** · 滑鼠或方向鍵
+**Unity 2022.3.62f3** · [下載 Galaxy 專案](https://github.com/Remiel0306/TNDA-Ring-Battle/archive/refs/heads/Galaxy.zip) · [主場景](Assets/1.unity) · [更新紀錄](CHANGELOG.md)
 
-## 開始遊戲
+![Galaxy 競技場。橙色光圈標示黑洞的吸引範圍，箭頭朝向核心。](Docs/Galaxy/Glass-Arena.png)
 
-1. 解壓縮完整專案。
+## 啟動遊戲
+
+1. 下載上方 ZIP 並解壓縮，或執行以下指令取得 `Galaxy` 分支。
+   ```sh
+   git clone --branch Galaxy --single-branch https://github.com/Remiel0306/TNDA-Ring-Battle.git TNDA-Galaxy
+   ```
 2. 在 Unity Hub 選擇 **Add → Add project from disk**，選取直接包含 `Assets`、`Packages` 和 `ProjectSettings` 的資料夾。
-3. 使用 Unity **2022.3.62f3** 開啟專案。等套件匯入完成，在 Project 視窗雙擊 [Assets/1.unity](Assets/1.unity)。
-4. 按下 **Play**，點一下 **Game** 視窗取得輸入焦點。開球後，先用藍色拍子接住白球。
+3. 使用 Unity **2022.3.62f3** 開啟專案。等套件匯入完成，在 Project 視窗雙擊 `Assets/1.unity`。
+4. 按 **Play**，點一下 **Game** 視窗取得輸入焦點。先移動拍子接住白球，熟悉反彈角度。
+
+## 認識雙方
+
+| 玩家 · 青藍琉璃 | AI · 玫紅琉璃 |
+| --- | --- |
+| ![玩家拍子特寫](Docs/Galaxy/Glass-Player.png) | ![AI 拍子特寫](Docs/Galaxy/Glass-AI.png) |
+
+琉璃拍帶有半透明切面和移動高光。辨認球權時看球的顏色，判斷自轉方向時看球旁的弧形箭頭。
 
 ## 怎麼得分
 
@@ -31,17 +44,17 @@
 
 **切回滑鼠**時，先放開左右方向鍵，再點滑鼠左鍵或右鍵。只移動滑鼠不會切換模式。精準格擋需使用滑鼠右鍵。
 
-## 星際競技場
+## 怎麼讀場上的提示
 
-- 場地改為俯視星空，移除四個旋轉彈板。中央的光圈標出力場邊界，箭頭標示球受力的方向，越接近中心力道越強。
-- 開場為黑洞，第 10 秒切換為三角行星，此後每 20 秒切換一次。黑洞吸引來球，三角行星向外推球，正面撞上三角核心也會彈開。
-- 黑洞中心可分裂有球權的球，保留 0.5 秒延遲、左右各 14° 與五球上限。已進洞的球照原規則出洞。發球和剛分裂的球首次飛離力場前不受影響。
-- 滑鼠和方向鍵移動上限統一為每秒 270°，暈眩仍會降低移速。
-- 球門每 20 秒交換位置並隨機偏轉 ±15°。提前 3 秒顯示紅藍目的地虛影，移動的 1.5 秒內不碰撞、不計分。
+| 畫面提示 | 代表的規則 | 可以怎麼打 |
+| --- | --- | --- |
+| 橙色光圈、向內箭頭 | 黑洞吸引球，越靠近中心吸力越強。 | 擦過外圈打出曲線，或瞄準中心觸發分裂。 |
+| 綠色光圈、向外箭頭 | 三角行星把球向外推，正面撞到核心會彈開。 | 從側面切入力場，讓球繞開防守。 |
+| 紅藍球門虛影 | 距離換位還有 3 秒。 | 看藍色虛影準備回防。換位前原球門仍可得分。 |
 
-- **強擊與暈眩**｜接到仍有暈眩效果的敵方強擊時，精準格擋可以化解效果。若未成功格擋，拍子移速會降到正常的 35%，持續 1.5 秒。AI 也能強擊或格擋。
+開場是黑洞，第 10 秒首次切換為三角行星，之後每 20 秒輪替。球門則在第 20、40、60 秒依序換位，交換位置時一起隨機偏轉 ±15°。換位的 1.5 秒內球門不碰撞、不計分。得分不會重設兩個計時器。
 
-
+**強擊與暈眩**　若敵方強擊仍帶有暈眩效果，普通接球會讓拍子移速降到正常的 35%，持續 1.5 秒。精準格擋可以化解效果。AI 也能強擊或格擋。
 
 ## 分裂與旋轉
 
@@ -49,7 +62,7 @@
 
 場上最多 **5 顆球**，等待出洞的球也占用名額。已有 4 顆時，進洞球直行出洞，只多發射 1 顆側球。已有 5 顆時，只有原球出洞。
 
-觀察球後方的尾流可以看出移動軌跡。球旁弧形箭頭表示自轉方向，停止自轉時箭頭消失。
+發球和剛分裂的球第一次飛離光圈前不受力場影響。切換成三角行星時，已經進洞的球仍會完成分裂。
 
 ## 開發入口
 
@@ -59,6 +72,7 @@
 | 球門交換與預告 | [RingGoalRotator.cs](Assets/Scripts/RingGoalRotator.cs) |
 | 力場與場景 | [RingBlackHole.cs](Assets/Scripts/RingBlackHole.cs)、[Orbit.shader](Assets/Court/Orbit.shader) |
 | 球權、技能與分裂 | [RingBall.cs](Assets/Scripts/RingBall.cs)、[RingPillar.cs](Assets/Scripts/RingPillar.cs) |
+| 琉璃切面、發光球門與尾流 | [Rail.shader](Assets/Court/Rail.shader)、[RingSpinTrail.cs](Assets/Scripts/RingSpinTrail.cs) |
 | AI 與計分 | [RingEnemyPaddle.cs](Assets/Scripts/RingEnemyPaddle.cs)、[RingScore.cs](Assets/Scripts/RingScore.cs) |
 
 調整數值時，先查看主場景物件在 Inspector 中的設定。場景已儲存的數值會優先於腳本預設值。歷次改動見 [CHANGELOG.md](CHANGELOG.md)。

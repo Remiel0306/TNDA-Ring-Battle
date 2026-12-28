@@ -36,7 +36,8 @@ public class RingGoalRotator : MonoBehaviour
             var mesh = ghost.AddComponent<MeshRenderer>();
             mesh.shadowCastingMode = ShadowCastingMode.Off;
             mesh.receiveShadows = false;
-            inks[i] = new Material(Shader.Find("Sprites/Default"));
+            inks[i] = new Material(Shader.Find("Ring/Rail"));
+            inks[i].SetFloat("_Gate", 1f);
             mesh.sharedMaterial = inks[i];
             ghost.SetActive(false);
         }
@@ -67,7 +68,7 @@ public class RingGoalRotator : MonoBehaviour
             if (!warn) continue;
             Place(previews[i], offsets[i], destination);
             Color tint = i == 0 ? new Color(.2f,.63f,1f) : new Color(1f,.22f,.22f);
-            tint.a = .4f + .13f * Mathf.Cos((period - phase) * 2f * Mathf.PI);
+            tint.a = .55f + .18f * Mathf.Cos((period - phase) * 2f * Mathf.PI);
             inks[i].color = tint;
         }
     }

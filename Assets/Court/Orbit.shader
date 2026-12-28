@@ -44,87 +44,115 @@ float2 rot(float2 p,float t){
     return float2(cos(t)*p.x-sin(t)*p.y,sin(t)*p.x+cos(t)*p.y);
 }
 float glow(float x,float w){return exp2(-abs(x)/w);}
+// Offset two depths of pinprick lights against long filaments of dust.
 float stars(float2 p,float t){
     float id=hash(floor(p));
-    float2 u=frac(p)-.18-.64*float2(frac(id*43),frac(id*73));
-    return step(.86,id)*(.65+.25*sin(t+id*90))*glow(length(u),.026+frac(id*331)*.036);
+    float2 q=frac(p)-.16-.68*frac(id*float2(417,149));
+    float rad=length(q);
+    float shimmer=.7+.3*cos(t*1.25+id*861);
+    float spark=glow(rad,.023)+.15*glow(rad,.102);
+    if(id>.986) spark+=.38*glow(min(abs(q.x),abs(q.y)),.009)*glow(rad,.12);
+    return step(.75,id)*shimmer*spark;
 }
-float3 planet(float3 bg,float2 p,float3 color,float ringed){
+float3 voidSky(float2 p,float t,float r){
+    float2 v=rot(p,-.53);
+    float mist=cloud(v*1.65+float2(.024*t,0));
+    float stream=v.y+.22*sin(v.x*2)+.81*(mist-.5);
+    float2 uv=float2(v.x*.97+.017*t,stream*3.5);
+    float body=cloud(uv+mist*3.5);
+    float grain=noise(p*240);
+    float veins=pow(saturate(1-abs(body-.58)*3.1),6);
+    float energy=glow(stream,.29)*(.18+body*body+veins*.36);
+    float3 hue=lerp(float3(.04,.45,.84),float3(.81,.08,.54),smoothstep(-1.6,1.6,p.x));
+    float3 c=float3(.012,.009,.041)+float3(.072,.031,.15)*mist+energy*hue;
+    c+=float3(.26,.13,.49)*glow(stream+.13,.52)*body;
+    c+=stars(p*61,t)*.55+stars(p*19+t*.028,t)*float3(.75,.93,1.4);
+    c*=lerp(.32,.91,smoothstep(.72,1.53,r));
+    return c+grain*.017;
+}
+float3 eclipse(float3 sky,float2 p,float3 tint){
     float r=length(p);
-    float2 q=rot(p,.34);
-    float band=length(q*float2(1,4.9));
-    float rings=smoothstep(1.1,1.19,band)*(1-smoothstep(1.77,1.81,band))*
-        (.42+.21*sin(100*band)+.14*sin(212*band))*(1-.85*glow(band-1.56,.025))*ringed;
-    float3 dust=color*1.4+.15;
-    bg=lerp(bg,dust,rings*step(0,q.y));
-    bg+=color*.38*glow(r-1,.06);
-    if(r<1){
-        float z=sqrt(1-r*r);
-        float3 n=float3(p,z);
-        float light=saturate(dot(n,normalize(float3(-.9,.72,.18))));
-        float s=q.y+.06*cloud(q*6)+.07*z;
-        float textureValue=cloud(float2(q.x*4,s*37))+.1*sin(82*s);
-        float3 surface=color*(.48+textureValue)+float3(.2,.12,.07)*textureValue;
-        bg=.018+surface*(.075+light)+color*pow(1-z,3)*(.45+light*2);
+    float rim=saturate(dot(normalize(p+.00001),float2(-.81,.57))+.13);
+    float3 c=lerp(float3(.012,.008,.04)+tint*.025,sky,smoothstep(.994,1.006,r));
+    c+=tint*(.095+rim*rim*1.6)*(glow(r-1,.025)+.39*glow(r-1,.15));
+    c+=float3(.82,.91,1)*glow(r-1,.005)*rim;
+    return c;
+}
+// Angular fragments in the far belt, always outside the playable rim.
+float3 debris(float2 p,float t){
+    float2 cell=floor(p);
+    float id=hash(cell);
+    float2 q=rot(frac(p)-.5+(.5-frac(id*float2(19,83)))*.48,id*42+t*(id-.5)*.45);
+    q.x*=1.48;
+    float k=.05+pow(id,9)*.18;
+    float d=max(abs(q.x)+abs(q.y)*.46,abs(q.y)-q.x*.29)-k;
+    float3 ink=lerp(float3(.21,.67,1),float3(.97,.36,.83),frac(id*9));
+    float edge=glow(d,.012);
+    return step(.51,id)*ink*(edge*.56+step(d,0)*(.12+.3*step(q.x,q.y*.22)));
+}
+float3 field(float2 p,float a,float r,float t){
+    float d=r/_Range;
+    float3 ink=lerp(float3(1,.39,.11),float3(.06,1,.75),_Push);
+    float dir=2*_Push-1;
+    float3 c=ink*(.06*glow(d-1,.15)+(.55+.25*_Warning*(1+cos(13*t)))*glow(d-1,.006));
+    if(d>1.12) return c;
+    float spoke=abs(frac(a*1.909859+.5)-.5)*d*.523599;
+    float pulse=frac(t*.55);
+    float h=.66+dir*(pulse-.5)*.42;
+    float chevron=glow(d-h+dir*spoke,.016)*sin(pulse*3.14159)+.88*glow(d-.86+dir*spoke,.011);
+    c+=ink*(chevron*(1-smoothstep(.042,.075,spoke))+.16*glow(spoke,.003)*smoothstep(.28,.55,d)*step(d,1));
+    c+=ink*.28*glow(d-1.037,.005)*step(.68,frac(a*11.459+.5));
+    if(d>.98) return c;
+    float b=a+dir*t*.78;
+    float dust=pow(saturate(sin(b*5+log(max(.01,d))*11)),17);
+    c+=ink*dust*.17*glow(d-.35,.2);
+    float2 polar=float2(a*13,log(max(d,.01))*6-dir*t*2.5);
+    c+=stars(polar,t)*ink*glow(d-.44,.31);
+    if(_Push<.5){
+        float s=a+log(max(.06,d))*3.7+t*1.12;
+        float gas=noise(float2(cos(s),sin(s))*6+d*16);
+        float band=glow(d-.213,.039);
+        c+=(ink*(.46+gas*1.5)+float3(.3,.03,.28))*(band+.32*glow(d-.21,.14));
+        c+=float3(1,.87,.65)*glow(d-.174,.013);
+        c+=ink*glow(d-.306,.005)*(.45+.44*cos(s*3));
+        c*=smoothstep(.15,.17,d);
+        float2 q=rot(p/_Range,-.41);
+        float disk=length(q*float2(1,5.8));
+        c+=float3(1,.64,.32)*glow(disk-.36,.09)*(.5+gas)*saturate(.4-q.y*30+abs(q.x)*3);
+    }else{
+        float2 q=rot(p/_Range,t*.4);
+        float e=max(-q.y,abs(q.x)*.866025+q.y*.5);
+        float tri=e-.124;
+        c+=ink*(glow(tri,.012)+.27*glow(tri,.067)+.53*glow(tri-.043,.004));
+        if(tri<0){
+            float facet=step(-q.y,abs(q.x)*.866025+q.y*.5);
+            c=ink*(.26+.55*e/.124+.2*sign(q.x)*facet)+float3(.04,.06,.22);
+            c+=glow(e-.071,.004)*.72+glow(e,.025);
+        }
     }
-    return lerp(bg,dust,rings*step(q.y,0));
+    return c;
 }
 float4 frag(V i):SV_Target{
     float2 p=i.p;
     float t=_Time.y;
     float r=length(p);
     float a=atan2(p.y,p.x+.000001);
-    float haze=cloud(p*2+cloud(p*3.4));
-    float dust=pow(saturate(haze),3);
-    float3 bg=float3(.012,.019,.064)+dust*lerp(float3(.06,.43,.87),float3(.64,.15,.82),saturate(.5+.45*p.x));
-    bg+=(stars(p*43,t)*.8+stars(p*15,t*.7))*float3(.83,.92,1);
-    if(r>1.02){
-        bg=planet(bg,(p-float2(-1.68,-.72))/.47,float3(.22,.56,.94),0);
-        bg=planet(bg,(p-float2(1.54,.58))/.31,float3(.93,.55,.32),1);
-        bg=planet(bg,(p-float2(-1.25,.49))/.087,float3(.63,.55,.93),0);
-        bg=planet(bg,(p-float2(1.19,-.76))/.064,float3(.32,.76,.87),0);
+    float3 c=voidSky(p,t,r);
+    if(r>1.04){
+        c=eclipse(c,(p-float2(1.98,.24))/.52,float3(.76,.21,.78));
+        c=eclipse(c,(-p-float2(1.72,.97))/.47,float3(.09,.6,1));
+        c+=smoothstep(1.04,1.31,r)*(debris(p*4.6+float2(t*.015,0),t)+.47*debris(p*10.3-float2(0,t*.034),t));
     }
-    float3 ice=float3(.28,.78,1);
-    float3 accent=lerp(float3(1,.52,.18),float3(.15,1,.76),_Push);
-    if(r<1.025){
-        bg=bg*.28+float3(.016,.032,.084)+ice*.046*r*r;
-        bg+=ice*(.12*glow(r-.965,.002)+.07*glow(r-.71,.0018));
-        float marks=abs(frac(a*120/6.283185+.5)-.5);
-        bg+=ice*step(marks,.078)*smoothstep(.94,.96,r)*step(r,.986)*.42;
-    }
-    bg+=ice*(.8*glow(r-1,.004)+.18*glow(r-1,.035)+.3*glow(r-1.024,.002));
-    float d=r/_Range;
-    float warning=_Warning*(.5+.5*cos(t*14));
-    bg+=accent*((.64+.36*warning)*glow(r-_Range,.003)+.1*glow(r-_Range,.027));
-    if(d<1){
-        float signDir=_Push*2-1;
-        float x=abs(frac(a*12/6.283185+.5)-.5)*d*6.283185/12;
-        float pulse=frac(t*.52);
-        float h=.68+signDir*(pulse-.5)*.29;
-        float chevron=glow(d-h+signDir*x,.019)*(1-smoothstep(.052,.081,x))*sin(pulse*3.14159);
-        chevron+=glow(d-.83+signDir*x,.015)*(1-smoothstep(.046,.072,x))*.74;
-        bg+=accent*(.045+.19*glow(x,.003)*smoothstep(.27,.48,d)+.87*chevron);
-        if(_Push<.5){
-            float swirl=a+4*log(max(.02,d))+t*.97;
-            float gas=cloud(float2(cos(swirl),sin(swirl))*2.8+d*11);
-            bg+=float3(1,.34,.08)*(.32+gas*gas*3)*glow(d-.237,.079);
-            bg+=float3(1,.81,.52)*glow(d-.186,.014);
-            bg=lerp(float3(.004,.002,.015),bg,smoothstep(.158,.177,d));
-            float2 q=rot(p/_Range,-.29);
-            float disk=length(q*float2(1,5.3));
-            bg+=float3(1,.61,.26)*glow(disk-.32,.094)*(.45+gas)*saturate(.5-q.y*30+abs(q.x)*3);
-        }else{
-            float2 q=rot(p/_Range,t*.36);
-            float face=max(-q.y,abs(q.x)*.866025+q.y*.5);
-            float tri=face-.123;
-            bg+=accent*(.73*glow(tri,.009)+.2*glow(tri,.046)+.27*glow(tri-.034,.004));
-            if(tri<0){
-                float facet=step(-q.y,abs(q.x)*.866025+q.y*.5);
-                bg=accent*(.28+.58*face/.123+.18*sign(q.x)*facet)+float3(.06,.08,.2);
-            }
-        }
-    }
-    return float4(bg,1);
+    // Interrupted plasma bands with an unbroken hairline at the collision radius.
+    float3 rim=lerp(float3(.12,.83,1),float3(.75,.31,1),.5+.5*cos(2*a+.9));
+    float seg=abs(frac(a*1.909859+.5)-.5);
+    c+=rim*(.72*glow(r-1,.003)+.105*glow(r-1,.036));
+    c+=rim*(glow(r-1.018,.005)*step(seg,.415)*.6+glow(r-1.043,.002)*step(seg,.28)*.49);
+    c+=rim*glow(abs(r-1.019)+abs(seg-.45)*.45,.009)*1.6;
+    c+=rim*glow(r-.974,.002)*step(.83,frac(a*15.279))*step(.34,seg)*.55;
+    if(_Push<.5)c*=smoothstep(.15,.19,r/_Range);
+    c+=field(p,a,r,t);
+    return float4(c,1);
 }
 ENDCG
 }

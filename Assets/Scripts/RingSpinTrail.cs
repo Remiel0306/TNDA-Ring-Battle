@@ -6,7 +6,8 @@ public sealed class RingSpinTrail
 {
     readonly GameObject visual;
     readonly Material ink;
-    readonly LineRenderer path, arc;
+    readonly LineRenderer path, arc, flare;
+    readonly ParticleSystem sparks;
     readonly Vector3[] samples = new Vector3[64];
     readonly float[] times = new float[64];
     const int Steps = 36;
@@ -27,6 +28,32 @@ public sealed class RingSpinTrail
             new Keyframe(0, 0), new Keyframe(.72f, .34f),
             new Keyframe(28f / Steps, .34f), new Keyframe(29f / Steps, 1),
             new Keyframe(1, 0));
+        var haze = new GameObject("Plasma");
+        haze.transform.SetParent(visual.transform, false);
+        flare = MakeLine(haze);
+        flare.widthCurve = path.widthCurve;
+        flare.sortingOrder = -1;
+        var embers = new GameObject("Impact fragments");
+        embers.transform.SetParent(visual.transform,false);
+        sparks = embers.AddComponent<ParticleSystem>();
+        sparks.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        var main = sparks.main;
+        main.playOnAwake = false;
+        main.loop = false;
+        main.maxParticles = 72;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        var emission = sparks.emission;
+        emission.enabled = false;
+        var shape = sparks.shape;
+        shape.enabled = false;
+        var size = sparks.sizeOverLifetime;
+        size.enabled = true;
+        size.size = new ParticleSystem.MinMaxCurve(1, AnimationCurve.Linear(0,1,1,0));
+        var particles = sparks.GetComponent<ParticleSystemRenderer>();
+        particles.sharedMaterial = ink;
+        particles.renderMode = ParticleSystemRenderMode.Stretch;
+        particles.lengthScale = 1.2f;
+        particles.velocityScale = .025f;
         Clear();
     }
 
@@ -41,10 +68,31 @@ public sealed class RingSpinTrail
         return line;
     }
 
+    public void Flash(Vector3 point, Color team, bool strong)
+    {
+        if (!sparks) return;
+        int n = strong ? 21 : 9;
+        for (int j = 0; j < n; j++)
+        {
+            float a = j * 2.39996f + Time.time;
+            float f = Mathf.Repeat(j * .732f, 1f);
+            var particle = new ParticleSystem.EmitParams {
+                position = point, velocity = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) *
+                    (1.1f + 2f * f) * (strong ? 1.4f : 1),
+                startSize = .016f + .023f * f,
+                startLifetime = .115f + f * .17f,
+                startColor = Color.Lerp(team, Color.white, f*.85f)
+            };
+            sparks.Emit(particle, 1);
+        }
+    }
+
     public void Clear()
     {
         count = 0;
         if (!path || !arc) return;
+        if (sparks) sparks.Clear();
+        if (flare) flare.positionCount = 0;
         path.positionCount = 0;
         arc.enabled = false;
         phase = 0;
@@ -64,10 +112,15 @@ public sealed class RingSpinTrail
         samples[0] = position;
         times[0] = Time.time;
         count = n + 1;
+        flare.positionCount = count;
+        flare.widthMultiplier = radius * 2.05f;
+        flare.startColor = new Color(team.r,team.g,team.b,.24f);
+        flare.endColor = new Color(team.r,team.g,team.b,0);
+        for(int i=0; i<count; i++) flare.SetPosition(i,samples[i]);
         path.positionCount = count;
         for (int i = 0; i < count; i++) path.SetPosition(i, samples[i]);
-        path.widthMultiplier = radius * (1.05f + .4f * strength);
-        path.startColor = new Color(team.r, team.g, team.b, .82f);
+        path.widthMultiplier = radius * (.66f + .36f * strength);
+        path.startColor = Color.Lerp(team, Color.white, .54f);
         path.endColor = new Color(team.r, team.g, team.b, 0);
 
         arc.enabled = Mathf.Abs(spin) > .02f;
@@ -93,4 +146,3 @@ public sealed class RingSpinTrail
         Object.Destroy(ink);
     }
 }
-

@@ -513,11 +513,11 @@ public class RingPaddle : MonoBehaviour
             var mesh = marker.AddComponent<MeshRenderer>();
             mesh.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mesh.receiveShadows = false;
-            ghostMaterial = new Material(Shader.Find("Sprites/Default"));
+            ghostMaterial = new Material(Shader.Find("Ring/Rail"));
             mesh.sharedMaterial = ghostMaterial;
         }
         ghost.gameObject.SetActive(true);
-        ghostMaterial.color = new Color(.32f, .76f, 1f, .36f * Mathf.Clamp01(gap / 6f));
+        ghostMaterial.color = new Color(.16f, .82f, 1f, .44f * Mathf.Clamp01(gap / 6f));
         SetPose(ghost, desired * Mathf.Deg2Rad);
         ghost.localScale = transform.localScale;
     }
