@@ -1,183 +1,93 @@
 using UnityEngine;
+using UnityEngine.Rendering;
 
-/// <summary>
-/// Keeps both goals still, then swaps them every interval and turns them around the center.
-/// </summary>
 [DefaultExecutionOrder(-5)]
 public class RingGoalRotator : MonoBehaviour
 {
-    public float swapSeconds = 15f;
-    public float warningSeconds = 2f;
-    public float swapTurnDegrees = 15f;
-    public float blinkInterval = 0.12f;
+    [Min(1)] public float interval = 20f;
+    [Min(0)] public float previewSeconds = 3f;
+    [Min(.01f)] public float moveSeconds = 1.5f;
+    public bool IsMoving { get; private set; }
 
     RingArena arena;
-    GoalOrbit playerGoal;
-    GoalOrbit enemyGoal;
-    Renderer[] goalRenderers;
-    bool orbitReady;
-    float nextSwapTime;
-    float nextBlinkTime;
-    bool blinkVisible = true;
+    float start;
+    int prepared;
+    float turn, destination;
+    readonly Transform[] goals = new Transform[2];
+    readonly Transform[] previews = new Transform[2];
+    readonly Material[] inks = new Material[2];
+    readonly Vector3[] offsets = new Vector3[2];
 
-    struct GoalOrbit
+    void Start()
     {
-        public Transform transform;
-        public float angle;
-        public float radius;
-        public float height;
-    }
-
-    void OnEnable()
-    {
-        orbitReady = false;
-        blinkVisible = true;
-    }
-
-    void Update()
-    {
-        if (!Application.isPlaying)
+        arena = GetComponent<RingArena>();
+        arena.Rebuild();
+        start = Time.time;
+        for (int i = 0; i < 2; i++)
         {
-            return;
-        }
-
-        if (arena == null || !arena.IsReady)
-        {
-            arena = RingArena.FindOrCreate();
-        }
-
-        if (arena == null || !arena.IsReady)
-        {
-            return;
-        }
-
-        if (!orbitReady)
-        {
-            BeginOrbit();
-        }
-
-        if (!orbitReady)
-        {
-            return;
-        }
-
-        float warningStart = nextSwapTime - Mathf.Max(0f, warningSeconds);
-        if (Time.time >= nextSwapTime)
-        {
-            SwapGoals();
-            nextSwapTime = Time.time + Mathf.Max(0.1f, swapSeconds);
-            SetBlinkVisible(true);
-        }
-        else if (Time.time >= warningStart)
-        {
-            UpdateBlink();
-        }
-        else if (!blinkVisible)
-        {
-            SetBlinkVisible(true);
+            var goal = GameObject.Find(i == 0 ? "Player Goal" : "Enemy Goal").transform;
+            goals[i] = goal;
+            offsets[i] = goal.position - arena.Center;
+            var ghost = new GameObject(goal.name + " Preview");
+            ghost.transform.SetParent(transform, false);
+            previews[i] = ghost.transform;
+            ghost.transform.localScale = goal.lossyScale;
+            ghost.AddComponent<MeshFilter>().sharedMesh = goal.GetComponent<MeshFilter>().sharedMesh;
+            var mesh = ghost.AddComponent<MeshRenderer>();
+            mesh.shadowCastingMode = ShadowCastingMode.Off;
+            mesh.receiveShadows = false;
+            inks[i] = new Material(Shader.Find("Sprites/Default"));
+            mesh.sharedMaterial = inks[i];
+            ghost.SetActive(false);
         }
     }
 
-    void BeginOrbit()
+    void Update() => ApplyTime(Time.time - start);
+
+    void ApplyTime(float elapsed)
     {
-        playerGoal = CaptureGoal("Player Goal");
-        enemyGoal = CaptureGoal("Enemy Goal");
-        orbitReady = playerGoal.transform != null && enemyGoal.transform != null;
-        if (!orbitReady)
+        float period = Mathf.Max(1f, interval);
+        float duration = Mathf.Clamp(moveSeconds, .01f, period);
+        int step = Mathf.FloorToInt(elapsed / period);
+        float phase = elapsed - step * period;
+        IsMoving = step > 0 && phase < duration;
+        bool warn = !IsMoving && period - phase <= previewSeconds;
+        if (step + (warn ? 1 : 0) > prepared)
         {
-            return;
+            turn = destination;
+            destination += Random.value < .5f ? 165f : 195f;
+            prepared = step + (warn ? 1 : 0);
         }
-
-        goalRenderers = CollectRenderers();
-        nextSwapTime = Time.time + Mathf.Max(0.1f, swapSeconds);
-        ApplyOrbit(ref playerGoal);
-        ApplyOrbit(ref enemyGoal);
-        SetBlinkVisible(true);
-    }
-
-    void SwapGoals()
-    {
-        float playerAngle = playerGoal.angle;
-        playerGoal.angle = enemyGoal.angle;
-        enemyGoal.angle = playerAngle;
-
-        float turn = (Random.value < 0.5f ? -1f : 1f) * swapTurnDegrees * Mathf.Deg2Rad;
-        playerGoal.angle += turn;
-        enemyGoal.angle += turn;
-
-        ApplyOrbit(ref playerGoal);
-        ApplyOrbit(ref enemyGoal);
-    }
-
-    void UpdateBlink()
-    {
-        if (Time.time < nextBlinkTime)
+        float degrees = warn ? turn : IsMoving ?
+            Mathf.Lerp(turn, destination, Mathf.SmoothStep(0, 1, phase / duration)) : destination;
+        for (int i = 0; i < 2; i++)
         {
-            return;
-        }
-
-        nextBlinkTime = Time.time + Mathf.Max(0.04f, blinkInterval);
-        SetBlinkVisible(!blinkVisible);
-    }
-
-    void SetBlinkVisible(bool visible)
-    {
-        blinkVisible = visible;
-        if (goalRenderers == null)
-        {
-            return;
-        }
-
-        for (int i = 0; i < goalRenderers.Length; i++)
-        {
-            if (goalRenderers[i] != null)
-            {
-                goalRenderers[i].enabled = visible;
-            }
+            Place(goals[i], offsets[i], degrees);
+            previews[i].gameObject.SetActive(warn);
+            if (!warn) continue;
+            Place(previews[i], offsets[i], destination);
+            Color tint = i == 0 ? new Color(.2f,.63f,1f) : new Color(1f,.22f,.22f);
+            tint.a = .4f + .13f * Mathf.Cos((period - phase) * 2f * Mathf.PI);
+            inks[i].color = tint;
         }
     }
 
-    Renderer[] CollectRenderers()
+    void Place(Transform target, Vector3 initial, float degrees)
     {
-        Renderer playerRenderer = playerGoal.transform != null ? playerGoal.transform.GetComponent<Renderer>() : null;
-        Renderer enemyRenderer = enemyGoal.transform != null ? enemyGoal.transform.GetComponent<Renderer>() : null;
-        return new[] { playerRenderer, enemyRenderer };
+        Vector3 offset = Quaternion.AngleAxis(degrees % 360f, Vector3.up) * initial;
+        target.position = arena.Center + offset;
+        offset.y = 0;
+        target.rotation = Quaternion.LookRotation(-offset, Vector3.up);
     }
 
-    GoalOrbit CaptureGoal(string goalName)
+    void OnDisable()
     {
-        GoalOrbit orbit = new GoalOrbit();
-        GameObject goalObject = GameObject.Find(goalName);
-        if (goalObject == null || arena == null)
-        {
-            return orbit;
-        }
-
-        orbit.transform = goalObject.transform;
-        Vector3 offset = orbit.transform.position - arena.Center;
-        offset.y = 0f;
-        orbit.radius = Mathf.Max(0.1f, offset.magnitude);
-        orbit.angle = Mathf.Atan2(offset.x, offset.z);
-        orbit.height = orbit.transform.position.y;
-        return orbit;
+        IsMoving = false;
+        foreach (var preview in previews) if (preview) preview.gameObject.SetActive(false);
     }
 
-    void ApplyOrbit(ref GoalOrbit orbit)
+    void OnDestroy()
     {
-        if (orbit.transform == null || arena == null)
-        {
-            return;
-        }
-
-        Vector3 position = arena.Center + new Vector3(Mathf.Sin(orbit.angle), 0f, Mathf.Cos(orbit.angle)) * orbit.radius;
-        position.y = orbit.height;
-        orbit.transform.position = position;
-
-        Vector3 toCenter = arena.Center - position;
-        toCenter.y = 0f;
-        if (toCenter.sqrMagnitude > 0.0001f)
-        {
-            orbit.transform.rotation = Quaternion.LookRotation(toCenter, Vector3.up);
-        }
+        foreach (var ink in inks) if (ink) Destroy(ink);
     }
 }

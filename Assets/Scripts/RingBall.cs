@@ -53,11 +53,8 @@ public class RingBall : MonoBehaviour
     bool inPocket;
     float releaseTime;
     Vector3 entryDirection;
-    bool holeArmed;
-    bool holeInside;
-    float holeEntrySpeed;
-    float holeBendUsed;
-    float holePeakStrength;
+    bool ignoreField;
+    RingGoalRotator goalMotion;
 
     void Sound(RingAudio.Cue cue)
     {
@@ -238,7 +235,20 @@ public class RingBall : MonoBehaviour
             contactPending = false;
         }
 
-        if (TryVolley(position)) return false;
+        if (!ignoreField && blackHole && blackHole.Repelling)
+        {
+            // A direct hit must also reverse fast shots that penetrate the field.
+            Vector3 normal = position - blackHole.transform.position;
+            normal.y = 0;
+            float limit = (pocket ? pocket.radius : .27f) + radius;
+            if (normal.sqrMagnitude < limit * limit && Vector3.Dot(normal, velocity) < 0)
+            {
+                position += normal.normalized * limit - normal;
+                velocity = Vector3.Reflect(velocity, normal.normalized);
+                Sound(RingAudio.Cue.Rotor);
+            }
+        }
+        else if (!ignoreField && TryVolley(position)) return false;
         foreach (var rotor in rotors)
         {
             if (rotor && rotor.TryHit(ref position, radius, ref velocity, ref spin))
@@ -249,7 +259,6 @@ public class RingBall : MonoBehaviour
         }
         ResolveContactWindow();
         UpdateParryFlight(ref position);
-        FinishBlackHole(frozen ? freezePosition : position);
         transform.position = frozen ? freezePosition : position;
         transform.Rotate(Vector3.up, spin * Mathf.Rad2Deg * dt, Space.World);
         return !frozen;
@@ -270,7 +279,7 @@ public class RingBall : MonoBehaviour
 
         wake?.Clear();
         inPocket = false;
-        ResetBlackHole(true);
+        ignoreField = true;
         ApplyScale();
         spin = 0f;
         currentSpeed = baseSpeed * SpeedScale;
@@ -298,6 +307,8 @@ public class RingBall : MonoBehaviour
 
     bool HandleGoals(ref Vector3 position)
     {
+        if (!goalMotion) goalMotion = arena.GetComponent<RingGoalRotator>();
+        if (goalMotion && goalMotion.IsMoving) return false;
         Transform target = owner == BallOwner.Player ? enemyGoal : playerGoal;
         if (owner != BallOwner.Neutral && RingBoxHit.Overlaps(target, position, radius))
         {
@@ -390,7 +401,7 @@ public class RingBall : MonoBehaviour
         shot.playReady = true;
         shot.skipFrame = Time.frameCount;
         shot.inPocket = shot.frozen = shot.parryFlight = shot.contactPending = false;
-        shot.ResetBlackHole(false);
+        shot.ignoreField = true;
         shot.spin = 0;
         shot.powerThreatBounces = 0;
         shot.pendingPowerPunish = false;
@@ -606,101 +617,24 @@ public class RingBall : MonoBehaviour
         transform.position = new Vector3(arena.Center.x, arena.FloorY + radius, arena.Center.z);
     }
 
-    void ResetBlackHole(bool serveFromCenter)
-    {
-        holeInside = false;
-        holeArmed = !serveFromCenter;
-        holeEntrySpeed = 0f;
-        holeBendUsed = 0f;
-        holePeakStrength = 0f;
-    }
-
     void ApplyBlackHole(float dt)
     {
-        if (blackHole == null || velocity.sqrMagnitude < 0.000001f)
+        if (!blackHole) return;
+        // Exempt serves and freshly split balls until they clear the rim.
+        if (ignoreField)
         {
+            Vector3 offset = transform.position - blackHole.transform.position;
+            offset.y = 0;
+            ignoreField = offset.sqrMagnitude < blackHole.radius * blackHole.radius;
             return;
         }
 
-        bool inside = blackHole.Contains(transform.position);
-        if (!holeArmed)
-        {
-            if (!inside)
-            {
-                holeArmed = true;
-            }
-
-            return;
-        }
-
-        if (!inside)
-        {
-            return;
-        }
-
-        if (!holeInside)
-        {
-            holeInside = true;
-            holeEntrySpeed = currentSpeed;
-            holeBendUsed = 0f;
-            holePeakStrength = 0f;
-        }
-
-        float strength = blackHole.StrengthAt(transform.position);
-        holePeakStrength = Mathf.Max(holePeakStrength, strength);
-        float travel = currentSpeed * dt;
-        float step = blackHole.BendStep(strength, travel);
-        float room = blackHole.maxBendDegrees * holePeakStrength - holeBendUsed;
-        step = Mathf.Clamp(step, 0f, Mathf.Max(0f, room));
-        if (step > 0f)
-        {
-            velocity = Quaternion.AngleAxis(step, Vector3.up) * velocity;
-            velocity.y = 0f;
-            if (velocity.sqrMagnitude > 0.000001f)
-            {
-                velocity = velocity.normalized * currentSpeed;
-            }
-
-            holeBendUsed += step;
-        }
-
-        spin += blackHole.SpinStep(strength, travel);
-        float spinLimit = powerBouncesLeft > 0 ? maxSpin * powerSpinMultiplier : maxSpin;
-        spin = Mathf.Clamp(spin, -spinLimit, spinLimit);
-    }
-
-    void FinishBlackHole(Vector3 position)
-    {
-        if (!holeArmed)
-        {
-            if (blackHole == null || !blackHole.Contains(position))
-            {
-                holeArmed = true;
-            }
-
-            return;
-        }
-
-        if (blackHole == null)
-        {
-            holeInside = false;
-            return;
-        }
-
-        bool inside = blackHole.Contains(position);
-        if (holeInside && !inside)
-        {
-            holeInside = false;
-            currentSpeed = holeEntrySpeed * blackHole.exitSpeedMultiplier;
-            if (velocity.sqrMagnitude > 0.000001f)
-            {
-                velocity = velocity.normalized * currentSpeed;
-            }
-        }
-        else if (!inside)
-        {
-            holeInside = false;
-        }
+        Vector3 force = blackHole.ForceAt(transform.position);
+        if (force.sqrMagnitude == 0) return;
+        Vector3 next = velocity + force * dt;
+        if (next.sqrMagnitude < .000001f) next = force;
+        currentSpeed = Mathf.Clamp(next.magnitude, 1.6f, 24f);
+        velocity = next.normalized * currentSpeed;
     }
 
     void ApplyCurve()
@@ -846,7 +780,9 @@ public class RingBall : MonoBehaviour
         }
     }
 
-    static void Tint(Transform target, Color color)
+    public Shader rails;
+
+    void Tint(Transform target, Color color)
     {
         if (target == null)
         {
@@ -856,6 +792,11 @@ public class RingBall : MonoBehaviour
         Renderer renderer = target.GetComponent<Renderer>();
         if (renderer != null && renderer.material != null)
         {
+            if (rails)
+            {
+                renderer.material.shader = rails;
+                renderer.material.SetFloat("_Gate", target.name.EndsWith("Goal") ? 1 : 0);
+            }
             renderer.material.color = color;
         }
     }
@@ -889,12 +830,14 @@ public class RingBall : MonoBehaviour
 
         Material material = new Material(shader);
         ballMaterial = material;
+        material.EnableKeyword("_EMISSION");
         material.color = NeutralColor;
         renderer.material = material;
     }
 
     void SetBallColor(Color color)
     {
+        if (ballMaterial) ballMaterial.SetColor("_EmissionColor", color * .66f);
         Renderer renderer = GetComponent<Renderer>();
         if (renderer != null && renderer.material != null)
         {

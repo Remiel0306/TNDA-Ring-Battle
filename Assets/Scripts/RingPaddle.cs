@@ -12,11 +12,11 @@ public class RingPaddle : MonoBehaviour
     public float thickness = 0.28f;
     public float inwardOffset = 0.25f;
     [Min(1f), Tooltip("Maximum travel along the ring in degrees per second.")]
-    public float maxDegreesPerSecond = 180f;
+    public float maxDegreesPerSecond = 270f;
     public bool lockCursorInRange = true;
     public float cursorSensitivity = 25f;
     public bool enableArrowKeys = true;
-    public float keyDegreesPerSecond = 220f;
+    public float keyDegreesPerSecond = 270f;
     public float stunSpeedScale = 0.35f;
 
     float stunUntil;
