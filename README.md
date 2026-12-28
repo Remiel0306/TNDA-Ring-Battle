@@ -4,8 +4,6 @@
 
 **單人對戰 AI** · Unity **2022.3.9f1** · 滑鼠或方向鍵 · [下載此分支 ZIP](https://github.com/Remiel0306/TNDA-Ring-Battle/archive/refs/heads/main.zip)
 
-想試玩移除四個彈板、拍子速度提高至每秒 270° 的版本，請切換到 [phase-1](https://github.com/Remiel0306/TNDA-Ring-Battle/tree/phase-1)。
-
 ## 開始遊戲
 
 1. 解壓縮上方 ZIP，或用 Git 下載這個分支。
@@ -15,8 +13,6 @@
 2. 在 Unity Hub 選擇 **Add → Add project from disk**，選取直接包含 `Assets`、`Packages` 和 `ProjectSettings` 的資料夾。
 3. 使用 Unity **2022.3.9f1** 開啟專案。等套件匯入完成，在 Project 視窗雙擊 [Assets/1.unity](Assets/1.unity)。
 4. 按下 **Play**，點一下 **Game** 視窗取得輸入焦點。開球後，先用藍色拍子接住白球。
-
-> 兩個分支的 Unity 版本不同。若要交替試玩，建議分別下載到不同資料夾，避免編輯器改寫另一個版本的設定。
 
 ## 怎麼得分
 
