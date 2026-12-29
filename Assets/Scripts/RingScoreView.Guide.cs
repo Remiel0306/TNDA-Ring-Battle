@@ -14,7 +14,7 @@ public sealed partial class RingScoreView
     {
         openedFrame = Time.frameCount;
         hud.gameObject.SetActive(false);
-        guide = Box(canvas.transform,"First match",0,0,0,0,new Color(.01f,.015f,.06f,.72f)).rectTransform;
+        guide = Box(canvas.transform,"Stage guide",0,0,0,0,new Color(.01f,.015f,.06f,.72f)).rectTransform;
         guide.anchorMax = Vector2.one;
         guide.anchorMin = Vector2.zero;
         var panel = Box(guide,"Briefing",0,0,1090,676,Edge,true).rectTransform;
@@ -23,8 +23,8 @@ public sealed partial class RingScoreView
         Box(panel,"Stripe",48,39,5,64,Cyan);
         void Line(string value,int x,int y,int width,int size,Color tint)
             => Label(panel,value,x,y,width,size+14,size,tint,TextAnchor.MiddleLeft);
-        Line("01   /   ORBIT     •     FLIGHT GUIDE",70,30,480,16,Cyan);
-        Line("初次出賽指南",68,56,480,36,Color.white);
+        Line("RING BATTLE     /     STAGE GUIDE",70,30,480,16,Cyan);
+
         Line("操控藍拍守住藍門，把球打進紅門。先得 5 分獲勝。",514,61,535,21,Color.white);
         Box(panel,"Divider",48,134,994,1,Edge);
         Line("操作方式",48,153,460,24,Cyan);
@@ -42,6 +42,37 @@ public sealed partial class RingScoreView
         Key(4,"↑   或   ↓","鍵盤模式下強擊或反擊");
         Key(5,"Esc   /   M","解除游標鎖定  /  返回主選單");
         Key(6,"空白鍵   /   R","跳過進球特寫  /  結算後再玩一局");
+        switch (gameObject.scene.path)
+        {
+            case RingBattleBootstrap.First:
+                Line("01   星際競技場",68,56,480,36,Color.white);
+                ShowOrbitFields(panel);
+                break;
+            case RingBattleBootstrap.Second:
+                Line("02   第二關",68,56,480,36,Color.white);
+                ShowOrbitFields(panel);
+                break;
+            case RingBattleBootstrap.Third:
+                Line("03   第三關",68,56,480,36,Color.white);
+                ShowOrbitFields(panel);
+                break;
+            default:
+                Line("關卡指南",68,56,480,36,Color.white);
+                Line("對戰提示",588,153,440,24,Cyan);
+                Line("藍球代表你的球權，紅球代表對手的球權。",588,208,454,19,Color.white);
+                break;
+        }
+        Box(panel,"Divider",48,565,994,1,Edge);
+        Line("瞄準技巧",48,590,112,21,Cyan);
+        Line("接球時按住攻擊鍵，移動滑鼠或按左右鍵調整旋轉，放開出手。",160,592,571,18,Color.white);
+        confirm = Box(panel,"Play",760,585,282,62,Cyan,true);
+        Label(panel,"開始對戰     ENTER  ›",760,585,282,62,22,Panel);
+    }
+
+    void ShowOrbitFields(RectTransform panel)
+    {
+        void Line(string value,int x,int y,int width,int size,Color tint)
+            => Label(panel,value,x,y,width,size+14,size,tint,TextAnchor.MiddleLeft);
         Line("中央力場",588,153,440,24,Cyan);
         void Field(int y,bool push,string name,string body)
         {
@@ -83,11 +114,6 @@ public sealed partial class RingScoreView
         Field(208,false,"黑洞   /   吸引","越靠近中心，吸力越強。\n球進入核心會繞一圈，沿原方向飛出。");
         Field(354,true,"三角行星   /   排斥","力場會把球向外推。\n從側面切入，讓球轉彎繞過對手。");
         Line("開場 10 秒後切換，之後每 20 秒輪替。",588,499,454,18,Muted);
-        Box(panel,"Divider",48,565,994,1,Edge);
-        Line("瞄準技巧",48,590,112,21,Cyan);
-        Line("接球時按住攻擊鍵，移動滑鼠或按左右鍵調整旋轉，放開出手。",160,592,571,18,Color.white);
-        confirm = Box(panel,"Play",760,585,282,62,Cyan,true);
-        Label(panel,"開始對戰     ENTER  ›",760,585,282,62,22,Panel);
     }
 
     public bool ConfirmGuide()
