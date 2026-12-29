@@ -118,9 +118,12 @@ public class RingBall : MonoBehaviour
     int boostBounceCount;
     bool playReady;
     bool goalHold;
+    bool serveAfterGoal;
+    bool serveTowardPlayer;
     RingScore scoreboard;
     bool GoalPaused => scoreboard && (scoreboard.ReadingGuide || scoreboard.Focusing || scoreboard.GameOver);
     BallOwner owner;
+    bool playerDirectShot;
     bool contactPending;
     float contactTime;
     int powerBouncesLeft;
@@ -281,6 +284,7 @@ public class RingBall : MonoBehaviour
             PlayHitBurst(position, BounceNormal(incoming, velocity, arena.Center - position));
             Sound(RingAudio.Cue.Wall);
             RegisterBounce();
+            playerDirectShot = false;
             velocity = velocity.normalized * currentSpeed;
         }
 
@@ -321,6 +325,7 @@ public class RingBall : MonoBehaviour
             parryPower = false;
             pendingPowerPunish = punish;
             SetOwner(BallOwner.Player);
+            playerDirectShot = true;
             ShakeCamera();
             if (heavy)
             {
@@ -370,6 +375,7 @@ public class RingBall : MonoBehaviour
             }
 
             SetOwner(BallOwner.Enemy);
+            playerDirectShot = false;
             ShakeCamera();
             if (heavy && enemy != null)
             {
@@ -416,6 +422,50 @@ public class RingBall : MonoBehaviour
             }
         }
         else if (!ignoreField && TryVolley(position)) return false;
+        RingStageTwo stageTwo = FindObjectOfType<RingStageTwo>();
+        if (stageTwo != null && stageTwo.TryHitPillar(ref position, radius, ref velocity, ref spin))
+        {
+            Sound(RingAudio.Cue.Wall);
+            RegisterBounce();
+            playerDirectShot = false;
+            currentSpeed = Mathf.Min(24f, currentSpeed * stageTwo.LastHitSpeedScale);
+            velocity = velocity.normalized * currentSpeed;
+        }
+        if (stageTwo != null)
+        {
+            Transform[] boostPaddles = stageTwo.Paddles;
+            for (int i = 0; i < boostPaddles.Length; i++)
+            {
+                if (stageTwo.TryPassPaddle(boostPaddles[i], transform.position, position, radius))
+                {
+                    Sound(RingAudio.Cue.Paddle);
+                    stageTwo.PlayPaddleWave(boostPaddles[i], velocity);
+                    if (owner == BallOwner.Player)
+                    {
+                        currentSpeed = Mathf.Max(0.1f, powerSpeed * SpeedScale - 0.4f);
+                        velocity = velocity.normalized * currentSpeed;
+                    }
+
+                    break;
+                }
+
+                if (stageTwo.TryHitPaddle(boostPaddles[i], transform.position, ref position, radius, ref velocity))
+                {
+                    Sound(RingAudio.Cue.Paddle);
+                    RegisterBounce();
+                    bool boost = owner == BallOwner.Player && playerDirectShot;
+                    playerDirectShot = false;
+                    if (boost)
+                    {
+                        currentSpeed = Mathf.Max(0.1f, powerSpeed * SpeedScale - 0.4f);
+                        stageTwo.PlayPaddleWave(boostPaddles[i], velocity);
+                    }
+
+                    velocity = velocity.normalized * currentSpeed;
+                    break;
+                }
+            }
+        }
         foreach (var rotor in rotors)
         {
             if (rotor && rotor.TryHit(ref position, radius, ref velocity, ref spin))
@@ -446,6 +496,11 @@ public class RingBall : MonoBehaviour
         ClearExtraBalls();
         BeginPlay();
         skipFrame = Time.frameCount;
+    }
+
+    public void ClearServeSide()
+    {
+        serveAfterGoal = false;
     }
 
     void ClearExtraBalls()
@@ -516,16 +571,12 @@ public class RingBall : MonoBehaviour
         powerThreatBounces = 0;
         pendingPowerPunish = false;
         SetOwner(BallOwner.Neutral);
+        playerDirectShot = false;
         SetBallVisible(true);
         PlaceAtCenter();
 
-        Vector2 direction = Random.insideUnitCircle.normalized;
-        if (direction.sqrMagnitude < 0.001f)
-        {
-            direction = Vector2.right;
-        }
-
-        velocity = new Vector3(direction.x, 0f, direction.y) * currentSpeed;
+        Vector3 direction = ServeDirection();
+        velocity = direction * currentSpeed;
         playReady = true;
         TintSides();
     }
@@ -550,11 +601,8 @@ public class RingBall : MonoBehaviour
             transform.position = position;
             PlayHitBurst(position, velocity.sqrMagnitude > 0.0001f ? velocity.normalized : Vector3.forward);
             scoreboard.ShowGoal(playerScored, position, root);
-            if (!playerScored)
-            {
-                root.HoldForResult();
-                root.skipFrame = Time.frameCount;
-            }
+            root.serveAfterGoal = true;
+            root.serveTowardPlayer = !playerScored;
             return true;
         }
 
@@ -1131,6 +1179,11 @@ public class RingBall : MonoBehaviour
         {
             velocity = velocity.normalized * currentSpeed;
         }
+
+        if (paddle != null)
+        {
+            paddle.Recoil(velocity, false);
+        }
     }
 
     void StartParry()
@@ -1248,6 +1301,7 @@ public class RingBall : MonoBehaviour
         ShakeCameraPower();
         frozen = false;
         SetOwner(BallOwner.Player);
+        playerDirectShot = true;
         BeginBoost((powerSpeed + launchSpeedBonus) * SpeedScale, powerBounceCount);
         parryPower = true;
         powerThreatFrom = BallOwner.Player;
@@ -1259,6 +1313,10 @@ public class RingBall : MonoBehaviour
         float powerMaxSpin = maxSpin * spinScale * powerSpinMultiplier;
         spin = Mathf.Clamp(spin, -powerMaxSpin, powerMaxSpin);
         velocity = direction * currentSpeed;
+        if (paddle != null)
+        {
+            paddle.Recoil(velocity, true);
+        }
     }
 
     void ConsumeThreatBounce()
@@ -1296,6 +1354,29 @@ public class RingBall : MonoBehaviour
                 clickBurstActive = false;
             }
         }
+    }
+
+    Vector3 ServeDirection()
+    {
+        EnsureBindings();
+        Transform goal = serveTowardPlayer ? playerGoal : enemyGoal;
+        if (serveAfterGoal && goal != null && arena != null)
+        {
+            Vector3 toward = goal.position - arena.Center;
+            toward.y = 0f;
+            if (toward.sqrMagnitude > 0.0001f)
+            {
+                return toward.normalized;
+            }
+        }
+
+        Vector2 random = Random.insideUnitCircle.normalized;
+        if (random.sqrMagnitude < 0.001f)
+        {
+            random = Vector2.right;
+        }
+
+        return new Vector3(random.x, 0f, random.y);
     }
 
     void PlaceAtCenter()

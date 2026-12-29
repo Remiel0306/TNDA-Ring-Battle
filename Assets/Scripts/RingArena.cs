@@ -44,6 +44,10 @@ public class RingArena : MonoBehaviour
         if (Application.isPlaying && !GetComponent<RingArenaMask>())
             gameObject.AddComponent<RingArenaMask>();
         Rebuild();
+        if (gameObject.scene.path == RingBattleBootstrap.Second)
+        {
+            RingStageTwo.Ensure(this);
+        }
     }
 
     public void Rebuild()

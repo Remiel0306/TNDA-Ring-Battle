@@ -13,7 +13,7 @@ public sealed class RingScore : MonoBehaviour
     public bool GameOver { get; private set; }
     bool DecidingGoal => PlayerPoints >= WinningScore || EnemyPoints >= WinningScore;
     public bool AnnouncementFinished => !announcing && !GameOver;
-    public bool Focusing => announcing && playerScored;
+    public bool Focusing => announcing;
 
     bool announcing, playerScored, skipRequested;
     float elapsed, duration, speedBefore, sizeBefore;
@@ -52,15 +52,13 @@ public sealed class RingScore : MonoBehaviour
         announcing = true;
         skipRequested = false;
         elapsed = 0;
-        duration = player ? Mathf.Max(1, focusSeconds) : 1.65f;
+        duration = Mathf.Max(1, focusSeconds);
         ui.SetScore(PlayerPoints, EnemyPoints);
         ui.Show(player, DecidingGoal);
-        if (!player && !DecidingGoal) return;
 
         server = root;
         speedBefore = Time.timeScale;
         Time.timeScale = 0;
-        if (!player) return;
         view = Camera.main;
         if (!view) return;
         if (view.TryGetComponent(out RingCameraShake shake)) shake.StopShake();
@@ -121,7 +119,7 @@ public sealed class RingScore : MonoBehaviour
     {
         if (!announcing) return;
         announcing = false;
-        if (playerScored && view)
+        if (view)
         {
             view.transform.position = home;
             view.orthographicSize = sizeBefore;
@@ -129,12 +127,12 @@ public sealed class RingScore : MonoBehaviour
         if (DecidingGoal)
         {
             GameOver = true;
-            if (playerScored && server) server.HoldForResult();
+            if (server) server.HoldForResult();
             if (ui) ui.ShowResult(playerScored);
             return;
         }
         if (ui) ui.Hide();
-        if (playerScored) ResumePlay();
+        ResumePlay();
     }
 
     public void RestartMatch()
@@ -146,6 +144,7 @@ public sealed class RingScore : MonoBehaviour
         ui.Hide();
         FindObjectOfType<RingPaddle>()?.ClearStun();
         FindObjectOfType<RingEnemyPaddle>()?.ClearStun();
+        FindObjectOfType<RingBall>()?.ClearServeSide();
         ResumePlay();
     }
 

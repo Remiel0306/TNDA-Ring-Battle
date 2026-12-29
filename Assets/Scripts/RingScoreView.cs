@@ -127,8 +127,8 @@ public sealed partial class RingScoreView : MonoBehaviour
         accent.color=fill.color=subtitle.color=won?Cyan:Pink;
         subtitle.text=won?"玩家進球    +1":"對手進球    +1";
         title.text=won?"GOAL!":"AI GOAL";
-        hint.text=won?"比賽暫停中    /    按空白鍵提前繼續":"準備重新發球";
-        if (deciding) hint.text = won ? "決勝球    /    按空白鍵查看結果" : "決勝球    /    比賽結束";
+        hint.text="比賽暫停中    /    按空白鍵提前繼續";
+        if (deciding) hint.text = won ? "決勝球    /    按空白鍵查看結果" : "決勝球    /    按空白鍵查看結果";
         Animate(0,1);
     }
 
