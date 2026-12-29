@@ -50,7 +50,10 @@ public sealed partial class RingScoreView
                 break;
             case RingBattleBootstrap.Second:
                 Line("02   第二關",68,56,480,36,Color.white);
-                ShowOrbitFields(panel);
+                Line("中央柱子",588,153,440,24,Cyan);
+                Line("打中柱子會充能，五下充滿後柱子沉入地板。",588,208,454,19,Color.white);
+                Line("接著升起三個小板子，打到會稍微加速。",588,248,454,19,Color.white);
+                Line("小板子維持 15 秒後收回，柱子再升起。",588,288,454,19,Color.white);
                 break;
             case RingBattleBootstrap.Third:
                 Line("03   第三關",68,56,480,36,Color.white);

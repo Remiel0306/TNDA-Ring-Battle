@@ -7,7 +7,7 @@ using UnityEngine.SceneManagement;
 public static class RingBattleBootstrap
 {
     public const string First = "Assets/Scenes/1.unity";
-    public const string Second = "Assets/2.unity";
+    public const string Second = "Assets/Scenes/2.unity";
     public const string Third = "Assets/3.unity";
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -37,7 +37,14 @@ public static class RingBattleBootstrap
         }
 
         EnsureEnemyPaddle();
-        EnsureBlackHole();
+        if (scene.path == Second)
+        {
+            RingStageTwo.Ensure(arena);
+        }
+        else
+        {
+            EnsureBlackHole();
+        }
         EnsureCameraShake();
 
         RingBall ball = Object.FindObjectOfType<RingBall>();

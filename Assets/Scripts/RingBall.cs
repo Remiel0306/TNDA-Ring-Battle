@@ -373,6 +373,29 @@ public class RingBall : MonoBehaviour
             }
         }
         else if (!ignoreField && TryVolley(position)) return false;
+        RingStageTwo stageTwo = FindObjectOfType<RingStageTwo>();
+        if (stageTwo != null && stageTwo.TryHitPillar(ref position, radius, ref velocity, ref spin))
+        {
+            Sound(RingAudio.Cue.Wall);
+            RegisterBounce();
+            currentSpeed = Mathf.Min(24f, currentSpeed * stageTwo.LastHitSpeedScale);
+            velocity = velocity.normalized * currentSpeed;
+        }
+        if (stageTwo != null)
+        {
+            Transform[] boostPaddles = stageTwo.Paddles;
+            for (int i = 0; i < boostPaddles.Length; i++)
+            {
+                if (stageTwo.TryHitPaddle(boostPaddles[i], ref position, radius, ref velocity))
+                {
+                    Sound(RingAudio.Cue.Paddle);
+                    RegisterBounce();
+                    currentSpeed = Mathf.Max(0.1f, powerSpeed * SpeedScale - 0.4f);
+                    velocity = velocity.normalized * currentSpeed;
+                    break;
+                }
+            }
+        }
         foreach (var rotor in rotors)
         {
             if (rotor && rotor.TryHit(ref position, radius, ref velocity, ref spin))
