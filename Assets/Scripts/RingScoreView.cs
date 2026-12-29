@@ -1,8 +1,8 @@
 using UnityEngine;
 using UnityEngine.UI;
 
-// Non-interactive overlay. The ball and goal stay visible above the result card.
-public sealed class RingScoreView : MonoBehaviour
+// Score overlay. The ball and goal stay visible above the result card.
+public sealed partial class RingScoreView : MonoBehaviour
 {
     static readonly Color Cyan = new Color(.21f,.94f,1);
     static readonly Color Pink = new Color(1,.29f,.52f);

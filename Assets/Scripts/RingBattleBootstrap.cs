@@ -6,6 +6,10 @@ using UnityEngine.SceneManagement;
 /// </summary>
 public static class RingBattleBootstrap
 {
+    public const string First = "Assets/1.unity";
+    public const string Second = "Assets/2.unity";
+    public const string Third = "Assets/3.unity";
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Register()
     {
@@ -15,7 +19,7 @@ public static class RingBattleBootstrap
 
     static void Setup(Scene scene, LoadSceneMode mode)
     {
-        if (scene.path != "Assets/1.unity") return;
+        if (scene.path != First && scene.path != Second && scene.path != Third) return;
         RingArena arena = RingArena.FindOrCreate();
         if (arena == null || arena.InnerRadius <= 0.1f)
         {

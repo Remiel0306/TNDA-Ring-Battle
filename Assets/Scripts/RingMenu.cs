@@ -10,7 +10,7 @@ public sealed class RingMenu : MonoBehaviour
     public static float Volume => PlayerPrefs.GetFloat(VolumeKey,1f);
     public static bool ShakeEnabled => PlayerPrefs.GetInt(ShakeKey,1)!=0;
     public GameObject[] pages;
-    public Button start, settings, quit, arena, stagesBack, toggle, optionsBack;
+    public Button start, settings, quit, arena, second, third, stagesBack, toggle, optionsBack;
     public Slider volume;
     public Text percentage, state, heading, section;
     public RectTransform title;
@@ -33,7 +33,9 @@ public sealed class RingMenu : MonoBehaviour
         start.onClick.AddListener(()=>Open(1));
         settings.onClick.AddListener(()=>Open(2));
         quit.onClick.AddListener(Quit);
-        arena.onClick.AddListener(Play);
+        arena.onClick.AddListener(()=>Play(RingBattleBootstrap.First));
+        second.onClick.AddListener(()=>Play(RingBattleBootstrap.Second));
+        third.onClick.AddListener(()=>Play(RingBattleBootstrap.Third));
         stagesBack.onClick.AddListener(()=>Open(0));
         optionsBack.onClick.AddListener(()=>Open(0));
         toggle.onClick.AddListener(()=>{
@@ -85,11 +87,11 @@ public sealed class RingMenu : MonoBehaviour
         SelectFirst();
     }
 
-    void Play()
+    void Play(string path)
     {
         if(loading)return;
         loading=true;
-        SceneManager.LoadSceneAsync("Assets/1.unity");
+        SceneManager.LoadSceneAsync(path);
     }
 
     public static void ReturnToMenu()
