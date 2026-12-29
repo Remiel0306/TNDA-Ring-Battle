@@ -6,7 +6,7 @@ using UnityEngine.SceneManagement;
 /// </summary>
 public static class RingBattleBootstrap
 {
-    public const string First = "Assets/1.unity";
+    public const string First = "Assets/Scenes/1.unity";
     public const string Second = "Assets/2.unity";
     public const string Third = "Assets/3.unity";
 
