@@ -8,8 +8,8 @@ public sealed class RingSpinTrail
     readonly Material ink;
     readonly LineRenderer path, arc, flare;
     readonly ParticleSystem sparks;
-    readonly Vector3[] samples = new Vector3[64];
-    readonly float[] times = new float[64];
+    readonly Vector3[] samples = new Vector3[96];
+    readonly float[] times = new float[96];
     const int Steps = 36;
     float phase;
     int count;
@@ -98,10 +98,10 @@ public sealed class RingSpinTrail
         phase = 0;
     }
 
-    public void Draw(Vector3 position, float radius, Color team, float spin)
+    public void Draw(Vector3 position, float radius, Color team, float spin, float lifetimeScale = 1.8f)
     {
         float strength = Mathf.Clamp01(Mathf.Abs(spin) / 8f);
-        float lifetime = Mathf.Lerp(.105f, .19f, strength);
+        float lifetime = Mathf.Lerp(.105f, .19f, strength) * Mathf.Max(0.1f, lifetimeScale);
         int n = Mathf.Min(count, samples.Length - 1);
         while (n > 0 && Time.time - times[n - 1] > lifetime) n--;
         for (int i = n; i > 0; i--)

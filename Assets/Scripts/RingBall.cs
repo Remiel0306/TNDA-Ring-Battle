@@ -39,6 +39,30 @@ public class RingBall : MonoBehaviour
     public float powerAimLineLength = 0f;
     public float powerAimSpinScale = 1.55f;
     public float powerAimCurveScale = 1.7f;
+
+    [Header("Trail")]
+    [Tooltip("尾流長度倍率。1 為原本長度。")]
+    public float trailLifetimeScale = 1.8f;
+
+    [Header("Hit Burst")]
+    [Tooltip("碰撞核心閃光顏色。")]
+    public Color hitFlashColor = new Color(1f, 0.82f, 0.95f, 1f);
+    [Tooltip("沿碰撞法線的光束顏色。")]
+    public Color hitBeamColor = new Color(1f, 0.38f, 0.72f, 1f);
+    [Tooltip("細碎火花顏色。")]
+    public Color hitSparkColor = new Color(1f, 0.72f, 0.9f, 1f);
+    [Tooltip("核心閃光大小。")]
+    public float hitFlashSize = 0.34f;
+    [Tooltip("光束長度。")]
+    public float hitBeamLength = 0.52f;
+    [Tooltip("光束寬度。")]
+    public float hitBeamWidth = 0.055f;
+    [Tooltip("火花大小。")]
+    public float hitSparkSize = 0.035f;
+    [Tooltip("火花數量。")]
+    public int hitSparkCount = 10;
+    [Tooltip("碰撞特效整體縮放。")]
+    public float hitBurstScale = 1f;
     enum BallOwner
     {
         Neutral,
@@ -113,6 +137,7 @@ public class RingBall : MonoBehaviour
     Vector3 freezePosition;
     bool powerAiming;
     bool parryAiming;
+    bool clickBurstActive;
     bool aimCurveBoost;
     static RingBall activeAimBall;
     float powerAimStartUnscaled;
@@ -152,7 +177,7 @@ public class RingBall : MonoBehaviour
         if (wake == null) wake = new RingSpinTrail();
         Color team = owner == BallOwner.Player ? PlayerColor :
             owner == BallOwner.Enemy ? EnemyColor : NeutralColor;
-        wake.Draw(transform.position, radius, team, spin);
+        wake.Draw(transform.position, radius, team, spin, trailLifetimeScale);
     }
 
     void OnDisable()
@@ -249,17 +274,28 @@ public class RingBall : MonoBehaviour
         Vector3 position = transform.position + velocity * dt;
         position.y = arena.FloorY + radius;
         if (HandleGoals(ref position)) return false;
+        Vector3 incoming = velocity;
         if (BounceOnWall(ref position))
         {
+            RingRimGlow.Pulse(arena, position, radius);
+            PlayHitBurst(position, BounceNormal(incoming, velocity, arena.Center - position));
             Sound(RingAudio.Cue.Wall);
             RegisterBounce();
             velocity = velocity.normalized * currentSpeed;
         }
 
+        incoming = velocity;
         bool freedPlayer = RingBoxHit.ReleaseBehind(paddle != null ? paddle.transform : null, ref position, radius, ref velocity);
         bool freedEnemy = RingBoxHit.ReleaseBehind(enemyPaddle, ref position, radius, ref velocity);
         if (freedPlayer || freedEnemy)
         {
+            Vector3 releaseNormal = freedPlayer && paddle != null ? -paddle.transform.forward : Vector3.zero;
+            if (freedEnemy && enemyPaddle != null)
+            {
+                releaseNormal += -enemyPaddle.forward;
+            }
+
+            PlayHitBurst(position, BounceNormal(incoming, velocity, releaseNormal));
             position.y = arena.FloorY + radius;
             KeepInsideArena(ref position);
             if (velocity.sqrMagnitude > 0.0001f)
@@ -268,8 +304,15 @@ public class RingBall : MonoBehaviour
             }
         }
 
+        incoming = velocity;
         if (!freedPlayer && paddle != null && paddle.TryHit(ref position, radius, ref velocity))
         {
+            if (paddle.CanStartPowerAim || paddle.CanStartParry(parryBufferTime))
+            {
+                clickBurstActive = true;
+            }
+
+            PlayHitBurst(position, BounceNormal(incoming, velocity, paddle.FaceDirection));
             Sound(RingAudio.Cue.Paddle);
             bool threatActive = powerThreatBounces > 0;
             bool punish = threatActive && powerThreatFrom == BallOwner.Enemy;
@@ -312,6 +355,7 @@ public class RingBall : MonoBehaviour
         }
         else if (!freedEnemy && RingBoxHit.TryHit(enemyPaddle, ref position, radius, ref velocity))
         {
+            PlayHitBurst(position, BounceNormal(incoming, velocity, enemyPaddle != null ? enemyPaddle.forward : Vector3.forward));
             Sound(RingAudio.Cue.Paddle);
             bool threatActive = powerThreatBounces > 0;
             bool punish = threatActive && powerThreatFrom == BallOwner.Player;
@@ -366,6 +410,7 @@ public class RingBall : MonoBehaviour
             {
                 position += normal.normalized * limit - normal;
                 velocity = Vector3.Reflect(velocity, normal.normalized);
+                PlayHitBurst(position, normal.normalized);
                 Sound(RingAudio.Cue.Rotor);
                 ConsumeThreatBounce();
             }
@@ -375,6 +420,9 @@ public class RingBall : MonoBehaviour
         {
             if (rotor && rotor.TryHit(ref position, radius, ref velocity, ref spin))
             {
+                Vector3 rotorNormal = position - rotor.transform.position;
+                rotorNormal.y = 0f;
+                PlayHitBurst(position, rotorNormal);
                 Sound(RingAudio.Cue.Rotor);
                 ShakeCamera();
                 BeginBoost(velocity.magnitude, goalBoostBounceCount);
@@ -464,6 +512,7 @@ public class RingBall : MonoBehaviour
         CancelPowerAim(false);
         aimCurveBoost = false;
         parryPower = false;
+        clickBurstActive = false;
         powerThreatBounces = 0;
         pendingPowerPunish = false;
         SetOwner(BallOwner.Neutral);
@@ -499,6 +548,7 @@ public class RingBall : MonoBehaviour
                     if (shot && shot != root && shot.gameObject.activeSelf)
                         shot.CancelPowerAim(false);
             transform.position = position;
+            PlayHitBurst(position, velocity.sqrMagnitude > 0.0001f ? velocity.normalized : Vector3.forward);
             scoreboard.ShowGoal(playerScored, position, root);
             if (!playerScored)
             {
@@ -508,9 +558,11 @@ public class RingBall : MonoBehaviour
             return true;
         }
 
+        Vector3 incoming = velocity;
         if (RingBoxHit.TryHit(playerGoal, ref position, radius, ref velocity)
             || RingBoxHit.TryHit(enemyGoal, ref position, radius, ref velocity))
         {
+            PlayHitBurst(position, BounceNormal(incoming, velocity, velocity));
             if (owner == BallOwner.Neutral) RegisterBounce();
             else
             {
@@ -913,6 +965,7 @@ public class RingBall : MonoBehaviour
         aimCurveBoost = false;
         velocity = powerAimVelocity;
         transform.position = powerAimPosition;
+        clickBurstActive = false;
         FinishPowerPunish();
         skipFrame = Time.frameCount;
     }
@@ -1064,6 +1117,7 @@ public class RingBall : MonoBehaviour
 
     void ApplyPowerHit()
     {
+        clickBurstActive = true;
         Sound(RingAudio.Cue.Power);
         ShakeCameraPower();
         BeginBoost(powerSpeed * SpeedScale, powerBounceCount);
@@ -1081,6 +1135,7 @@ public class RingBall : MonoBehaviour
 
     void StartParry()
     {
+        clickBurstActive = true;
         Sound(RingAudio.Cue.Parry);
         parryFlight = false;
         frozen = false;
@@ -1188,6 +1243,7 @@ public class RingBall : MonoBehaviour
 
     void LaunchFromParry()
     {
+        clickBurstActive = true;
         Sound(RingAudio.Cue.Power);
         ShakeCameraPower();
         frozen = false;
@@ -1235,6 +1291,10 @@ public class RingBall : MonoBehaviour
         {
             currentSpeed = baseSpeed * SpeedScale;
             aimCurveBoost = false;
+            if (!parryPower && !parryFlight && !frozen && !powerAiming && !parryAiming)
+            {
+                clickBurstActive = false;
+            }
         }
     }
 
@@ -1456,6 +1516,44 @@ public class RingBall : MonoBehaviour
     void ApplyScale()
     {
         transform.localScale = Vector3.one * (radius * 2f);
+    }
+
+    void PlayHitBurst(Vector3 point, Vector3 normal)
+    {
+        if (!Application.isPlaying) return;
+        point.y = arena != null ? arena.FloorY + radius : point.y;
+        RingHitBurst.Play(point, normal, new RingHitBurst.Settings
+        {
+            flashColor = hitFlashColor,
+            beamColor = hitBeamColor,
+            sparkColor = hitSparkColor,
+            flashSize = hitFlashSize,
+            beamLength = hitBeamLength,
+            beamWidth = hitBeamWidth,
+            sparkSize = hitSparkSize,
+            sparkCount = hitSparkCount,
+            scale = hitBurstScale * (UseClickBurstScale() ? 2f : 1f)
+        });
+    }
+
+    bool UseClickBurstScale()
+    {
+        if (clickBurstActive || powerAiming || parryAiming || parryPower || parryFlight || frozen)
+        {
+            return true;
+        }
+
+        return paddle != null && (paddle.PowerHeld || paddle.RightHeld
+            || paddle.CanStartPowerAim || paddle.CanStartParry(parryBufferTime));
+    }
+
+    static Vector3 BounceNormal(Vector3 incoming, Vector3 outgoing, Vector3 fallback)
+    {
+        Vector3 delta = outgoing - incoming;
+        delta.y = 0f;
+        if (delta.sqrMagnitude > 0.0001f) return delta.normalized;
+        fallback.y = 0f;
+        return fallback.sqrMagnitude > 0.0001f ? fallback.normalized : Vector3.forward;
     }
 
     Material ballMaterial;

@@ -3,6 +3,11 @@ Properties {
     _Push ("Repulsion",Float)=0
     _Range ("Field radius",Float)=.45
     _Warning ("Change warning",Float)=0
+    _HoleColorA ("Hole Color A", Color)=(1,.42,.82,1)
+    _HoleColorB ("Hole Color B", Color)=(.22,.78,1,1)
+    _HoleSpin ("Hole Spin", Float)=1.15
+    _HoleGlow ("Hole Glow", Float)=1
+    _RimHitWidth ("Rim Hit Width", Float)=.04
 }
 SubShader {
 Pass {
@@ -12,7 +17,9 @@ CGPROGRAM
 #pragma fragment frag
 #pragma target 3.0
 #include "UnityCG.cginc"
-float _Push,_Range,_Warning;
+float _Push,_Range,_Warning,_HoleSpin,_HoleGlow,_RimHitWidth;
+float4 _HoleColorA,_HoleColorB;
+float4 _RimHits[5];
 struct V {float4 pos:SV_POSITION; float2 p:TEXCOORD0;};
 V vert(appdata_base v){
     V o;
@@ -90,46 +97,65 @@ float3 debris(float2 p,float t){
     float edge=glow(d,.012);
     return step(.51,id)*ink*(edge*.56+step(d,0)*(.12+.3*step(q.x,q.y*.22)));
 }
+float3 holeLook(float2 p,float d,float t){
+    float spin=t*_HoleSpin;
+    float glowAmt=max(_HoleGlow,0);
+    float core=.152;
+    float2 q=rot(p/max(_Range,.0001),spin);
+    float ang=atan2(q.y,q.x+.000001);
+    float side=.5+.5*sin(ang+.55);
+    float3 hue=lerp(_HoleColorA.rgb,_HoleColorB.rgb,side);
+    float s=ang+log(max(.05,d))*4.2+spin*1.35;
+    float gas=noise(float2(cos(s),sin(s))*7+d*18+spin);
+    float smoke=cloud(q*6.5+float2(spin*.35,-spin*.22));
+    float swirl=.52+.48*gas+.32*smoke;
+    float3 ice=float3(.78,.93,1);
+    float rimSide=saturate(dot(normalize(q+.00001),float2(.62,.78)));
+    float3 c=0;
+    c+=ice*glow(d-core,.0036)*(.9+1.2*rimSide)*glowAmt;
+    c+=_HoleColorB.rgb*glow(d-core,.016)*(.28+.22*rimSide)*glowAmt;
+    float ring=glow(d-.232,.026)+.48*glow(d-.232,.068);
+    c+=hue*ring*swirl*(.9+.45*gas)*glowAmt;
+    c+=lerp(hue,float3(1,1,1),.55)*glow(d-.216,.009)*(.35+.65*rimSide)*glowAmt;
+    c+=hue*glow(d-.275,.095)*.24*smoke*glowAmt;
+    float2 tq=q+float2(.015,.078);
+    float trail=length(tq*float2(1.02,1.58));
+    float under=saturate(-q.y*2.4+.18);
+    c+=lerp(_HoleColorA.rgb,float3(1,.86,1),.38)*glow(trail-.305,.032)*under*(.55+gas)*glowAmt;
+    c+=_HoleColorA.rgb*glow(trail-.33,.07)*under*.28*smoke*glowAmt;
+    return c*smoothstep(core-.004,core+.012,d);
+}
 float3 field(float2 p,float a,float r,float t){
     float d=r/_Range;
-    float3 ink=lerp(float3(1,.39,.11),float3(.06,1,.75),_Push);
+    float3 ink=lerp(float3(.78,.80,.84),float3(.06,1,.75),_Push);
     float dir=2*_Push-1;
-    float3 c=ink*(.06*glow(d-1,.15)+(.55+.25*_Warning*(1+cos(13*t)))*glow(d-1,.006));
+    float3 c=ink*(.11*glow(d-1,.18)+(.62+.22*_Warning*(1+cos(13*t)))*glow(d-1,.006));
     if(d>1.12) return c;
     float spoke=abs(frac(a*1.909859+.5)-.5)*d*.523599;
     float pulse=frac(t*.55);
     float h=.66+dir*(pulse-.5)*.42;
     float chevron=glow(d-h+dir*spoke,.016)*sin(pulse*3.14159)+.88*glow(d-.86+dir*spoke,.011);
     c+=ink*(chevron*(1-smoothstep(.042,.075,spoke))+.16*glow(spoke,.003)*smoothstep(.28,.55,d)*step(d,1));
-    c+=ink*.28*glow(d-1.037,.005)*step(.68,frac(a*11.459+.5));
+    c+=ink*.32*glow(d-1.037,.006)*step(.68,frac(a*11.459+.5));
     if(d>.98) return c;
+    if(_Push<.5){
+        c+=holeLook(p,d,t);
+        return c;
+    }
     float b=a+dir*t*.78;
     float dust=pow(saturate(sin(b*5+log(max(.01,d))*11)),17);
     c+=ink*dust*.17*glow(d-.35,.2);
     float2 polar=float2(a*13,log(max(d,.01))*6-dir*t*2.5);
     c+=stars(polar,t)*ink*glow(d-.44,.31);
-    if(_Push<.5){
-        float s=a+log(max(.06,d))*3.7+t*1.12;
-        float gas=noise(float2(cos(s),sin(s))*6+d*16);
-        float band=glow(d-.213,.039);
-        c+=(ink*(.46+gas*1.5)+float3(.3,.03,.28))*(band+.32*glow(d-.21,.14));
-        c+=float3(1,.87,.65)*glow(d-.174,.013);
-        c+=ink*glow(d-.306,.005)*(.45+.44*cos(s*3));
-        c*=smoothstep(.15,.17,d);
-        float2 q=rot(p/_Range,-.41);
-        float disk=length(q*float2(1,5.8));
-        c+=float3(1,.64,.32)*glow(disk-.36,.09)*(.5+gas)*saturate(.4-q.y*30+abs(q.x)*3);
-    }else{
-        float2 q=rot(p/_Range,t*.35);
-        float planet=length(q)-.20;
-        float shade=saturate(.55+.45*q.x+.18*q.y);
-        c+=ink*(glow(planet,.012)+.28*glow(planet,.06));
-        if(planet<0){
-            float bands=0.5+0.5*sin(q.y*28+t*1.4);
-            c=ink*(.22+.55*shade)+float3(.05,.08,.16);
-            c+=ink*bands*.18;
-            c+=float3(.75,1,.9)*glow(length(q)-.20,.01);
-        }
+    float2 q=rot(p/_Range,t*.35);
+    float planet=length(q)-.20;
+    float shade=saturate(.55+.45*q.x+.18*q.y);
+    c+=ink*(glow(planet,.012)+.28*glow(planet,.06));
+    if(planet<0){
+        float bands=0.5+0.5*sin(q.y*28+t*1.4);
+        c=ink*(.22+.55*shade)+float3(.05,.08,.16);
+        c+=ink*bands*.18;
+        c+=float3(.75,1,.9)*glow(length(q)-.20,.01);
     }
     return c;
 }
@@ -144,14 +170,29 @@ float4 frag(V i):SV_Target{
         c=eclipse(c,(-p-float2(1.72,.97))/.47,float3(.09,.6,1));
         c+=smoothstep(1.04,1.31,r)*(debris(p*4.6+float2(t*.015,0),t)+.47*debris(p*10.3-float2(0,t*.034),t));
     }
+    c/=1.5;
     // Interrupted plasma bands with an unbroken hairline at the collision radius.
     float3 rim=lerp(float3(.12,.83,1),float3(.75,.31,1),.5+.5*cos(2*a+.9));
     float seg=abs(frac(a*1.909859+.5)-.5);
-    c+=rim*(.72*glow(r-1,.003)+.105*glow(r-1,.036));
-    c+=rim*(glow(r-1.018,.005)*step(seg,.415)*.6+glow(r-1.043,.002)*step(seg,.28)*.49);
-    c+=rim*glow(abs(r-1.019)+abs(seg-.45)*.45,.009)*1.6;
-    c+=rim*glow(r-.974,.002)*step(.83,frac(a*15.279))*step(.34,seg)*.55;
-    if(_Push<.5)c*=smoothstep(.15,.19,r/_Range);
+    float3 rimLight=rim*(.72*glow(r-1,.003)+.105*glow(r-1,.036));
+    rimLight+=rim*(glow(r-1.018,.005)*step(seg,.415)*.6+glow(r-1.043,.002)*step(seg,.28)*.49);
+    rimLight+=rim*glow(abs(r-1.019)+abs(seg-.45)*.45,.009)*1.6;
+    rimLight+=rim*glow(r-.974,.002)*step(.83,frac(a*15.279))*step(.34,seg)*.55;
+    c+=rimLight/3.0;
+    float hitRadius=max(_RimHitWidth*.5,.0001);
+    float onRing=glow(r-1,.016)+.72*glow(r-1.02,.012)+.48*glow(r-.974,.01);
+    onRing=saturate(onRing*1.55);
+    [unroll] for(int hit=0; hit<5; hit++){
+        float glowAmt=_RimHits[hit].y;
+        float da=abs(atan2(sin(a-_RimHits[hit].x),cos(a-_RimHits[hit].x)+.000001));
+        float along=saturate(1-da/hitRadius);
+        along*=along*step(.001,glowAmt);
+        c+=rim*glowAmt*along*onRing*1.85;
+    }
+    if(_Push<.5){
+        float holeD=r/max(_Range,.0001);
+        c=lerp(float3(0,0,.004),c,smoothstep(.146,.158,holeD));
+    }
     c+=field(p,a,r,t);
     return float4(c,1);
 }

@@ -60,6 +60,7 @@ public class RingDecoyBall : MonoBehaviour
         Vector3 normal = offset / distance;
         position = arena.Center + normal * limit;
         position.y = arena.FloorY + radius;
+        RingRimGlow.Pulse(arena, position, radius);
         CountBounce();
     }
 
