@@ -53,7 +53,7 @@ public sealed class RingAudio : MonoBehaviour
         int i = (int)cue;
         if (Time.time < next[i]) return;
         next[i] = Time.time + .045f;
-        source.PlayOneShot(clips[i], volume);
+        source.PlayOneShot(clips[i], volume * RingMenu.Volume);
     }
 
     void OnDestroy()

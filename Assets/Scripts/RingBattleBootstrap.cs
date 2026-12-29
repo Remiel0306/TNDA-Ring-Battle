@@ -1,13 +1,21 @@
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 /// <summary>
 /// Binds the scene paddle and ball when Play starts.
 /// </summary>
 public static class RingBattleBootstrap
 {
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-    static void Setup()
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void Register()
     {
+        SceneManager.sceneLoaded -= Setup;
+        SceneManager.sceneLoaded += Setup;
+    }
+
+    static void Setup(Scene scene, LoadSceneMode mode)
+    {
+        if (scene.path != "Assets/1.unity") return;
         RingArena arena = RingArena.FindOrCreate();
         if (arena == null || arena.InnerRadius <= 0.1f)
         {

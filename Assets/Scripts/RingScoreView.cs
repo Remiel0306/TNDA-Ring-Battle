@@ -140,7 +140,7 @@ public sealed class RingScoreView : MonoBehaviour
         title.text = won ? "VICTORY" : "DEFEAT";
         subtitle.text = won ? "玩家獲勝" : "AI 獲勝";
         progress.sizeDelta = new Vector2(524, 3);
-        hint.text = "比賽結束    /    按 R 再玩一局";
+        hint.text = "R  再玩一局     /     M  返回主選單";
     }
 
     public void Animate(float weight,float left)
