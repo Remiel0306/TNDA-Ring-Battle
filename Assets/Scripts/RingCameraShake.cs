@@ -35,6 +35,7 @@ public class RingCameraShake : MonoBehaviour
 
     void BeginShake(float nextAmplitude, float nextDuration, bool power)
     {
+        if (!RingMenu.ShakeEnabled) return;
         if (!restReady)
         {
             restPosition = transform.localPosition;
@@ -62,6 +63,7 @@ public class RingCameraShake : MonoBehaviour
 
     void LateUpdate()
     {
+        if (!RingMenu.ShakeEnabled) return;
         if (!restReady)
         {
             return;

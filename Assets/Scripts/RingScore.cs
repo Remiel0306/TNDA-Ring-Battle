@@ -55,6 +55,12 @@ public sealed class RingScore : MonoBehaviour
         impact = hit;
     }
 
+    void Update()
+    {
+        if (Input.GetKeyDown(KeyCode.M) && (!announcing || GameOver))
+            RingMenu.ReturnToMenu();
+    }
+
     void LateUpdate()
     {
         if (GameOver)
