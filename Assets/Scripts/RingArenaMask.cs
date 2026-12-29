@@ -10,8 +10,13 @@ public class RingArenaMask : MonoBehaviour
     [Range(0f, 1f)] public float darkness = 0.62f;
     [Min(0.001f)] public float softness = 0.05f;
     public float extraRadius = 0.12f;
+    [Range(0f, 1f)] public float aimDarkness = 0.78f;
+    [Min(0.05f)] public float aimBallSpot = 0.045f;
+    [Min(0.05f)] public float aimPaddleSpot = 0.09f;
 
     RingArena arena;
+    RingBall ball;
+    RingPaddle paddle;
     Canvas canvas;
     Image image;
     Material material;
@@ -124,6 +129,62 @@ public class RingArenaMask : MonoBehaviour
         material.SetVector("_AxisX", viewportX - viewportCenter);
         material.SetVector("_AxisY", viewportZ - viewportCenter);
         material.SetFloat("_Softness", softness);
+        UpdateAimMask(camera, radius);
+    }
+
+    void UpdateAimMask(Camera camera, float maskRadius)
+    {
+        if (ball == null)
+        {
+            ball = FindObjectOfType<RingBall>();
+        }
+
+        if (paddle == null)
+        {
+            paddle = FindObjectOfType<RingPaddle>();
+        }
+
+        bool aiming = ball != null && ball.IsPowerAiming;
+        material.SetFloat("_Aim", aiming ? 1f : 0f);
+        material.SetFloat("_AimDarkness", aimDarkness);
+        float inner = arena.InnerRadius / Mathf.Max(0.1f, maskRadius);
+        material.SetFloat("_RingInner", Mathf.Clamp(inner, 0.5f, 0.98f));
+        material.SetVector("_Ball", Spot(camera, ball != null ? ball.transform.position : Vector3.zero, aiming ? aimBallSpot : 0f));
+        material.SetVector("_Paddle", Spot(camera, paddle != null ? paddle.transform.position : Vector3.zero, aiming ? aimPaddleSpot : 0f));
+
+        Transform ghost = GameObject.Find("Paddle Target")?.transform;
+        bool ghostVisible = aiming && ghost != null && ghost.gameObject.activeInHierarchy;
+        material.SetVector("_Ghost", Spot(camera, ghostVisible ? ghost.position : Vector3.zero, ghostVisible ? aimPaddleSpot : 0f));
+        SetLineSpots(camera, aiming ? ball.AimLine : null);
+    }
+
+    void SetLineSpots(Camera camera, LineRenderer line)
+    {
+        int samples = 8;
+        int count = line != null && line.enabled ? line.positionCount : 0;
+        for (int i = 0; i < samples; i++)
+        {
+            Vector4 spot = Vector4.zero;
+            if (count > 0)
+            {
+                float t = samples == 1 ? 0f : i / (float)(samples - 1);
+                int index = Mathf.Clamp(Mathf.RoundToInt(t * (count - 1)), 0, count - 1);
+                spot = Spot(camera, line.GetPosition(index), 0.035f);
+            }
+
+            material.SetVector("_Line" + i, spot);
+        }
+    }
+
+    static Vector4 Spot(Camera camera, Vector3 world, float radius)
+    {
+        if (radius <= 0f)
+        {
+            return Vector4.zero;
+        }
+
+        Vector3 viewport = camera.WorldToViewportPoint(world);
+        return new Vector4(viewport.x, viewport.y, radius, 0.02f);
     }
 
     float MaskRadius()

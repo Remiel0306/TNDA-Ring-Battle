@@ -7,10 +7,10 @@ using UnityEngine;
 [DefaultExecutionOrder(-10)]
 public class RingPaddle : MonoBehaviour
 {
-    public float width = 1.2f;
+    public float width = 1.2763591f;
     public float height = 0.35f;
     public float thickness = 0.28f;
-    public float inwardOffset = 0.25f;
+    public float inwardOffset = 0.15f;
     [Min(1f), Tooltip("Maximum travel along the ring in degrees per second.")]
     public float maxDegreesPerSecond = 270f;
     public bool lockCursorInRange = true;
@@ -35,14 +35,20 @@ public class RingPaddle : MonoBehaviour
     Transform cursorMarker;
     Transform ghost;
     Material ghostMaterial;
+    bool powerAiming;
+    float aimAngle;
 
     public float AngularSpeed { get; private set; }
 
     public float LastLeftPressTime { get; private set; } = -999f;
     public float LastRightPressTime { get; private set; } = -999f;
     public bool LeftPressedThisFrame { get; private set; }
+    public bool PowerHeld { get; private set; }
+    public bool PowerReleasedThisFrame { get; private set; }
     public Vector3 FaceDirection => -transform.forward;
     public bool Stunned => Time.time < stunUntil;
+    public bool PowerAiming => powerAiming;
+    public float AimSpinDegrees => Mathf.DeltaAngle(angle * Mathf.Rad2Deg, aimAngle * Mathf.Rad2Deg);
 
     public void Stun(float seconds)
     {
@@ -107,26 +113,38 @@ public class RingPaddle : MonoBehaviour
 
         if (Application.isPlaying)
         {
-            UpdateControlMode();
-            if (buttonMode)
+            if (powerAiming)
             {
-                ReadKeyboardPower();
-                MoveWithArrowKeys();
+                UpdatePowerAimInput();
+                AngularSpeed = 0f;
+                previousAngle = angle;
             }
             else
             {
-                ReadMouseClicks();
-                UpdateCursorLock();
-                FollowMouse();
+                UpdateControlMode();
+                if (buttonMode)
+                {
+                    ReadKeyboardPower();
+                    MoveWithArrowKeys();
+                }
+                else
+                {
+                    ReadMouseClicks();
+                    UpdateCursorLock();
+                    FollowMouse();
+                }
+
+                UpdateAngularSpeed();
             }
 
-            UpdateAngularSpeed();
             ApplyStunColor();
 
         }
         else
         {
             AngularSpeed = 0f;
+            PowerHeld = false;
+            PowerReleasedThisFrame = false;
             ReleaseCursorLock();
         }
 
@@ -156,6 +174,8 @@ public class RingPaddle : MonoBehaviour
     void ReadMouseClicks()
     {
         LeftPressedThisFrame = Input.GetMouseButtonDown(0);
+        PowerHeld = Input.GetMouseButton(0);
+        PowerReleasedThisFrame = Input.GetMouseButtonUp(0);
         if (LeftPressedThisFrame)
         {
             LastLeftPressTime = Time.time;
@@ -169,7 +189,10 @@ public class RingPaddle : MonoBehaviour
 
     void ReadKeyboardPower()
     {
+        bool up = Input.GetKey(KeyCode.UpArrow) || Input.GetKey(KeyCode.DownArrow);
         LeftPressedThisFrame = Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.DownArrow);
+        PowerReleasedThisFrame = (Input.GetKeyUp(KeyCode.UpArrow) || Input.GetKeyUp(KeyCode.DownArrow)) && !up;
+        PowerHeld = up;
         if (LeftPressedThisFrame)
         {
             LastLeftPressTime = Time.time;
@@ -197,6 +220,104 @@ public class RingPaddle : MonoBehaviour
     {
         LastLeftPressTime = -999f;
         LeftPressedThisFrame = false;
+        PowerReleasedThisFrame = false;
+    }
+
+    public void BeginPowerAim()
+    {
+        powerAiming = true;
+        aimAngle = angle;
+        AngularSpeed = 0f;
+        previousAngle = angle;
+        ConsumeLeftClick();
+        ShowAimTarget();
+    }
+
+    public void EndPowerAim(bool moveToAim)
+    {
+        if (moveToAim)
+        {
+            angle = aimAngle;
+            previousAngle = angle;
+        }
+
+        powerAiming = false;
+        AngularSpeed = 0f;
+        if (ghost)
+        {
+            ghost.gameObject.SetActive(false);
+        }
+    }
+
+    void UpdatePowerAimInput()
+    {
+        if (buttonMode)
+        {
+            ReadKeyboardPower();
+            MoveAimWithArrowKeys();
+        }
+        else
+        {
+            ReadMouseClicks();
+            UpdateCursorLock();
+            UpdateAimFromMouse();
+        }
+
+        ShowAimTarget();
+    }
+
+    void UpdateAimFromMouse()
+    {
+        Vector3 target = cursorWorldPos;
+        if (!cursorLockActive)
+        {
+            Camera camera = Camera.main;
+            if (!camera || !TryProject(camera, Input.mousePosition, out target))
+            {
+                return;
+            }
+        }
+
+        Vector3 offset = target - arena.Center;
+        offset.y = 0f;
+        if (offset.sqrMagnitude < .0001f)
+        {
+            return;
+        }
+
+        aimAngle = Mathf.Atan2(offset.x, offset.z);
+    }
+
+    void MoveAimWithArrowKeys()
+    {
+        if (!enableArrowKeys)
+        {
+            return;
+        }
+
+        float input = 0f;
+        if (Input.GetKey(KeyCode.LeftArrow))
+        {
+            input -= 1f;
+        }
+
+        if (Input.GetKey(KeyCode.RightArrow))
+        {
+            input += 1f;
+        }
+
+        if (Mathf.Abs(input) < 0.01f)
+        {
+            return;
+        }
+
+        float step = input * ScreenTurnSign() * Mathf.Max(1f, keyDegreesPerSecond) * Time.unscaledDeltaTime;
+        aimAngle += step * Mathf.Deg2Rad;
+    }
+
+    void ShowAimTarget()
+    {
+        ShowTarget(aimAngle * Mathf.Rad2Deg, true);
     }
 
     public void ConsumeRightClick()
@@ -240,6 +361,7 @@ public class RingPaddle : MonoBehaviour
 
     void OnDisable()
     {
+        powerAiming = false;
         ReleaseCursorLock();
         if (ghost) Destroy(ghost.gameObject);
         if (ghostMaterial) Destroy(ghostMaterial);
@@ -507,8 +629,13 @@ public class RingPaddle : MonoBehaviour
 
     void ShowTarget(float desired)
     {
+        ShowTarget(desired, false);
+    }
+
+    void ShowTarget(float desired, bool keepVisible)
+    {
         float gap = Mathf.Abs(Mathf.DeltaAngle(angle * Mathf.Rad2Deg, desired));
-        if (gap < .5f)
+        if (!keepVisible && gap < .5f)
         {
             if (ghost) ghost.gameObject.SetActive(false);
             return;
@@ -525,7 +652,8 @@ public class RingPaddle : MonoBehaviour
             mesh.sharedMaterial = ghostMaterial;
         }
         ghost.gameObject.SetActive(true);
-        ghostMaterial.color = new Color(.16f, .82f, 1f, .44f * Mathf.Clamp01(gap / 6f));
+        float fade = keepVisible ? 1f : Mathf.Clamp01(gap / 6f);
+        ghostMaterial.color = new Color(.16f, .82f, 1f, .44f * fade);
         SetPose(ghost, desired * Mathf.Deg2Rad);
         ghost.localScale = transform.localScale;
     }
