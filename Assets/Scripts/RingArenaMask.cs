@@ -21,6 +21,7 @@ public class RingArenaMask : MonoBehaviour
     Image image;
     Material material;
     Sprite sprite;
+    readonly Vector4[] lineSpots = new Vector4[16];
 
     void OnEnable()
     {
@@ -160,20 +161,39 @@ public class RingArenaMask : MonoBehaviour
 
     void SetLineSpots(Camera camera, LineRenderer line)
     {
-        int samples = 8;
+        int samples = lineSpots.Length;
         int count = line != null && line.enabled ? line.positionCount : 0;
         for (int i = 0; i < samples; i++)
         {
             Vector4 spot = Vector4.zero;
-            if (count > 0)
+            if (count > 1)
             {
-                float t = samples == 1 ? 0f : i / (float)(samples - 1);
-                int index = Mathf.Clamp(Mathf.RoundToInt(t * (count - 1)), 0, count - 1);
-                spot = Spot(camera, line.GetPosition(index), 0.035f);
+                float t = i / (float)(samples - 1);
+                int index = Mathf.Min(count - 2, Mathf.FloorToInt(t * (count - 1)));
+                float local = t * (count - 1) - index;
+                Vector3 point = Vector3.Lerp(line.GetPosition(index), line.GetPosition(index + 1), local);
+                spot = Spot(camera, point, 0.028f);
             }
 
-            material.SetVector("_Line" + i, spot);
+            lineSpots[i] = spot;
         }
+
+        material.SetVector("_Line0", lineSpots[0]);
+        material.SetVector("_Line1", lineSpots[1]);
+        material.SetVector("_Line2", lineSpots[2]);
+        material.SetVector("_Line3", lineSpots[3]);
+        material.SetVector("_Line4", lineSpots[4]);
+        material.SetVector("_Line5", lineSpots[5]);
+        material.SetVector("_Line6", lineSpots[6]);
+        material.SetVector("_Line7", lineSpots[7]);
+        material.SetVector("_Line8", lineSpots[8]);
+        material.SetVector("_Line9", lineSpots[9]);
+        material.SetVector("_Line10", lineSpots[10]);
+        material.SetVector("_Line11", lineSpots[11]);
+        material.SetVector("_Line12", lineSpots[12]);
+        material.SetVector("_Line13", lineSpots[13]);
+        material.SetVector("_Line14", lineSpots[14]);
+        material.SetVector("_Line15", lineSpots[15]);
     }
 
     static Vector4 Spot(Camera camera, Vector3 world, float radius)
@@ -184,7 +204,7 @@ public class RingArenaMask : MonoBehaviour
         }
 
         Vector3 viewport = camera.WorldToViewportPoint(world);
-        return new Vector4(viewport.x, viewport.y, radius, 0.02f);
+        return new Vector4(viewport.x, viewport.y, radius, 0.05f);
     }
 
     float MaskRadius()

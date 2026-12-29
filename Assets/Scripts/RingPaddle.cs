@@ -23,15 +23,15 @@ public class RingPaddle : MonoBehaviour
     public float heavyStunSpeedScale = 0.12f;
     public float powerRecoilSeconds = 0.17f;
     public float parryRecoilSeconds = 0.4f;
-    public float powerRecoilDegrees = 10f;
-    public float parryRecoilDegrees = 18f;
+    public float powerRecoilDistance = 0.55f;
+    public float parryRecoilDistance = 0.95f;
 
     float stunUntil;
     bool heavyStun;
     float recoilUntil;
     float recoilDuration;
-    float recoilStartAngle;
-    float recoilTargetAngle;
+    Vector3 recoilBack;
+    Vector3 recoilOffset;
     bool recoilMouseLock;
 
     RingArena arena;
@@ -75,6 +75,8 @@ public class RingPaddle : MonoBehaviour
         stunUntil = 0f;
         heavyStun = false;
         recoilUntil = 0f;
+        recoilBack = Vector3.zero;
+        recoilOffset = Vector3.zero;
         recoilMouseLock = false;
     }
 
@@ -89,23 +91,20 @@ public class RingPaddle : MonoBehaviour
         }
 
         float seconds = parryShot ? parryRecoilSeconds : powerRecoilSeconds;
-        float degrees = parryShot ? parryRecoilDegrees : powerRecoilDegrees;
+        float distance = parryShot ? parryRecoilDistance : powerRecoilDistance;
         Vector3 shot = ballVelocity;
         shot.y = 0f;
-        Vector3 tangent = new Vector3(Mathf.Cos(angle), 0f, -Mathf.Sin(angle));
-        float ballAlong = 0f;
-        if (shot.sqrMagnitude > 0.0001f)
+        Vector3 back = shot.sqrMagnitude > 0.0001f ? -shot.normalized : -FaceDirection;
+        back.y = 0f;
+        if (back.sqrMagnitude < 0.0001f)
         {
-            ballAlong = Vector3.Dot(shot.normalized, tangent);
+            back = Vector3.back;
         }
 
-        // Power shots usually fly toward the center, so the ring component is small.
-        // Always kick a full step opposite the ball's sideways exit.
-        float sign = Mathf.Abs(ballAlong) > 0.02f ? -Mathf.Sign(ballAlong) : 1f;
         recoilDuration = Mathf.Max(0.01f, seconds);
         recoilUntil = Time.time + recoilDuration;
-        recoilStartAngle = angle;
-        recoilTargetAngle = angle + sign * degrees * Mathf.Deg2Rad;
+        recoilBack = back.normalized * Mathf.Max(0.02f, distance);
+        recoilOffset = Vector3.zero;
         recoilMouseLock = true;
         targetAngle = angle;
         if (ghost)
@@ -205,6 +204,7 @@ public class RingPaddle : MonoBehaviour
             }
             else
             {
+                recoilOffset = Vector3.zero;
                 if (recoilMouseLock)
                 {
                     targetAngle = angle;
@@ -249,10 +249,8 @@ public class RingPaddle : MonoBehaviour
     {
         float left = recoilUntil - Time.time;
         float t = recoilDuration <= 0f ? 1f : 1f - Mathf.Clamp01(left / recoilDuration);
-        t = t * t * (3f - 2f * t);
-        float start = recoilStartAngle * Mathf.Rad2Deg;
-        float target = recoilTargetAngle * Mathf.Rad2Deg;
-        angle = Mathf.LerpAngle(start, target, t) * Mathf.Deg2Rad;
+        float kick = Mathf.Sin(t * Mathf.PI);
+        recoilOffset = recoilBack * kick;
         targetAngle = angle;
         recoilMouseLock = true;
         if (ghost)
@@ -830,6 +828,14 @@ public class RingPaddle : MonoBehaviour
         }
 
         SetPose(transform, angle);
+        if (recoilOffset.sqrMagnitude < 0.000001f)
+        {
+            return;
+        }
+
+        Vector3 kicked = transform.position + recoilOffset;
+        kicked.y = transform.position.y;
+        transform.position = kicked;
     }
 
     void SetPose(Transform target, float radians)

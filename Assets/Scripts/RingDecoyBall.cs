@@ -10,7 +10,17 @@ public class RingDecoyBall : MonoBehaviour
     float radius;
     float speed;
     int bouncesLeft;
+    bool straightBounce;
+    float spin;
 
+
+    public void InitStage(RingArena ringArena, Vector3 startPosition, Vector3 direction, float decoySpeed, float decoyRadius, Color color, int bounceCount, float decoySpin)
+    {
+        straightBounce = true;
+        spin = decoySpin;
+        Init(ringArena, startPosition, direction, decoySpeed, decoyRadius, color, bounceCount);
+        ApplyFade(color);
+    }
 
     public void Init(RingArena ringArena, Vector3 startPosition, Vector3 direction, float decoySpeed, float decoyRadius, Color color, int bounceCount)
     {
@@ -38,12 +48,26 @@ public class RingDecoyBall : MonoBehaviour
             return;
         }
 
+        if (straightBounce && Mathf.Abs(spin) > 0.0001f)
+        {
+            float turnRate = Mathf.Clamp(spin, -90f * Mathf.Deg2Rad, 90f * Mathf.Deg2Rad);
+            velocity = Quaternion.AngleAxis(turnRate * Mathf.Rad2Deg * Time.deltaTime, Vector3.up) * velocity;
+            velocity.y = 0f;
+            if (velocity.sqrMagnitude > 0.0001f)
+            {
+                velocity = velocity.normalized * speed;
+            }
+
+            spin = Mathf.MoveTowards(spin, 0f, 1.5f * Time.deltaTime);
+        }
+
         Vector3 position = transform.position + velocity * Time.deltaTime;
         position.y = arena.FloorY + radius;
         BounceOnWall(ref position);
         BounceGoals(ref position);
 
         transform.position = position;
+        transform.Rotate(Vector3.up, spin * Mathf.Rad2Deg * Time.deltaTime, Space.World);
     }
 
     void BounceOnWall(ref Vector3 position)
@@ -60,6 +84,12 @@ public class RingDecoyBall : MonoBehaviour
         Vector3 normal = offset / distance;
         position = arena.Center + normal * limit;
         position.y = arena.FloorY + radius;
+        if (straightBounce)
+        {
+            velocity = Vector3.Reflect(velocity, normal);
+            velocity.y = 0f;
+        }
+
         RingRimGlow.Pulse(arena, position, radius);
         CountBounce();
     }
@@ -79,9 +109,32 @@ public class RingDecoyBall : MonoBehaviour
         }
     }
 
+    void ApplyFade(Color color)
+    {
+        Renderer renderer = GetComponent<Renderer>();
+        if (renderer == null)
+        {
+            return;
+        }
+
+        Shader shader = Shader.Find("Sprites/Default");
+        if (shader == null)
+        {
+            shader = Shader.Find("Standard");
+        }
+
+        Material material = new Material(shader);
+        material.color = color;
+        renderer.material = material;
+    }
+
     void CountBounce()
     {
-        WildRedirect();
+        if (!straightBounce)
+        {
+            WildRedirect();
+        }
+
         bouncesLeft--;
         if (bouncesLeft <= 0)
         {
