@@ -41,6 +41,8 @@ public class RingArena : MonoBehaviour
             gameObject.AddComponent<RingScore>();
         if (Application.isPlaying && !GetComponent<RingAudio>())
             gameObject.AddComponent<RingAudio>();
+        if (Application.isPlaying && !GetComponent<RingArenaMask>())
+            gameObject.AddComponent<RingArenaMask>();
         Rebuild();
     }
 

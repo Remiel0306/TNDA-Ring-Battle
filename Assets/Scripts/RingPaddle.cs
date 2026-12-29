@@ -18,8 +18,10 @@ public class RingPaddle : MonoBehaviour
     public bool enableArrowKeys = true;
     public float keyDegreesPerSecond = 270f;
     public float stunSpeedScale = 0.35f;
+    public float heavyStunSpeedScale = 0.12f;
 
     float stunUntil;
+    bool heavyStun;
 
     RingArena arena;
     float angle;
@@ -39,12 +41,18 @@ public class RingPaddle : MonoBehaviour
     public float LastLeftPressTime { get; private set; } = -999f;
     public float LastRightPressTime { get; private set; } = -999f;
     public bool LeftPressedThisFrame { get; private set; }
-    public Vector3 FaceDirection => transform.forward;
+    public Vector3 FaceDirection => -transform.forward;
     public bool Stunned => Time.time < stunUntil;
 
     public void Stun(float seconds)
     {
         stunUntil = Mathf.Max(stunUntil, Time.time + Mathf.Max(0f, seconds));
+    }
+
+    public void HeavyStun(float seconds)
+    {
+        heavyStun = true;
+        Stun(seconds);
     }
 
     public static RingPaddle Spawn(RingArena arena)
@@ -182,7 +190,7 @@ public class RingPaddle : MonoBehaviour
     {
         Vector3 local = transform.InverseTransformPoint(ballPosition);
         float halfWidth = Mathf.Max(0.0001f, width * 0.5f);
-        return Mathf.Clamp(local.x / halfWidth, -1f, 1f);
+        return Mathf.Clamp(-local.x / halfWidth, -1f, 1f);
     }
 
     public void ConsumeLeftClick()
@@ -539,7 +547,7 @@ public class RingPaddle : MonoBehaviour
         Vector3 position = arena.Center + new Vector3(Mathf.Sin(radians), 0f, Mathf.Cos(radians)) * radius;
         position.y = arena.FloorY + height * 0.5f;
         target.position = position;
-        target.rotation = Quaternion.LookRotation(arena.Center - position, Vector3.up);
+        target.rotation = Quaternion.LookRotation(position - arena.Center, Vector3.up);
     }
 
     public bool TryHit(ref Vector3 ballPosition, float ballRadius, ref Vector3 ballVelocity)
@@ -594,7 +602,14 @@ public class RingPaddle : MonoBehaviour
 
     float StunScale()
     {
-        return Stunned ? Mathf.Clamp(stunSpeedScale, 0.05f, 1f) : 1f;
+        if (!Stunned)
+        {
+            heavyStun = false;
+            return 1f;
+        }
+
+        float scale = heavyStun ? heavyStunSpeedScale : stunSpeedScale;
+        return Mathf.Clamp(scale, 0.05f, 1f);
     }
 
     void ApplyStunColor()
@@ -602,6 +617,13 @@ public class RingPaddle : MonoBehaviour
         Renderer renderer = GetComponent<Renderer>();
         if (renderer == null || renderer.material == null)
         {
+            return;
+        }
+
+        if (Stunned && heavyStun)
+        {
+            bool flash = Mathf.FloorToInt(Time.time * 12f) % 2 == 0;
+            renderer.material.color = flash ? new Color(0.72f, 0.72f, 0.74f) : new Color(0.45f, 0.45f, 0.48f);
             return;
         }
 

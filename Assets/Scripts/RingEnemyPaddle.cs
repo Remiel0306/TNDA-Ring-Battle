@@ -18,8 +18,10 @@ public class RingEnemyPaddle : MonoBehaviour
     public float guardArc = 75f;
     public float stunSeconds = 1.5f;
     public float stunSpeedScale = 0.35f;
+    public float heavyStunSpeedScale = 0.12f;
 
     float stunUntil;
+    bool heavyStun;
 
     RingArena arena;
     RingBall ball;
@@ -70,6 +72,12 @@ public class RingEnemyPaddle : MonoBehaviour
     public void Stun(float seconds)
     {
         stunUntil = Mathf.Max(stunUntil, Time.time + Mathf.Max(0f, seconds));
+    }
+
+    public void HeavyStun(float seconds)
+    {
+        heavyStun = true;
+        Stun(seconds);
     }
 
     public bool TryParry()
@@ -127,6 +135,13 @@ public class RingEnemyPaddle : MonoBehaviour
         Renderer renderer = GetComponent<Renderer>();
         if (renderer == null || renderer.material == null)
         {
+            return;
+        }
+
+        if (Stunned && heavyStun)
+        {
+            bool flash = Mathf.FloorToInt(Time.time * 12f) % 2 == 0;
+            renderer.material.color = flash ? new Color(0.72f, 0.72f, 0.74f) : new Color(0.45f, 0.45f, 0.48f);
             return;
         }
 
@@ -222,7 +237,12 @@ public class RingEnemyPaddle : MonoBehaviour
 
         float currentDeg = angle * Mathf.Rad2Deg;
         float targetDeg = targetAngle * Mathf.Rad2Deg;
-        float stunScale = Stunned ? Mathf.Clamp(stunSpeedScale, 0.05f, 1f) : 1f;
+        if (!Stunned)
+        {
+            heavyStun = false;
+        }
+
+        float stunScale = Stunned ? Mathf.Clamp(heavyStun ? heavyStunSpeedScale : stunSpeedScale, 0.05f, 1f) : 1f;
         float nextDeg = Mathf.SmoothDampAngle(currentDeg, targetDeg, ref angleVelocity, smoothTime, maxSpeed * stunScale * Mathf.Rad2Deg);
         angle = nextDeg * Mathf.Deg2Rad;
         angle = ClampToGuard(angle, GoalAngle(enemyGoal));
@@ -334,7 +354,7 @@ public class RingEnemyPaddle : MonoBehaviour
         Vector3 position = arena.Center + new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle)) * radius;
         position.y = arena.FloorY + transform.lossyScale.y * 0.5f;
         transform.position = position;
-        transform.rotation = Quaternion.LookRotation(arena.Center - position, Vector3.up);
+        transform.rotation = Quaternion.LookRotation(position - arena.Center, Vector3.up);
     }
 
     float PaddleRadius()

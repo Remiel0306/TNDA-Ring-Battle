@@ -26,6 +26,7 @@ public static class RingBattleBootstrap
 
         EnsureEnemyPaddle();
         EnsureBlackHole();
+        EnsureCameraShake();
 
         RingBall ball = Object.FindObjectOfType<RingBall>();
         if (ball == null)
@@ -35,6 +36,15 @@ public static class RingBattleBootstrap
         else
         {
             ball.Bind(arena, paddle);
+        }
+    }
+
+    static void EnsureCameraShake()
+    {
+        Camera camera = Camera.main;
+        if (camera != null && camera.GetComponent<RingCameraShake>() == null)
+        {
+            camera.gameObject.AddComponent<RingCameraShake>();
         }
     }
 

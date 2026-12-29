@@ -3,7 +3,8 @@ using UnityEngine;
 [DefaultExecutionOrder(-6)]
 public class RingBlackHole : MonoBehaviour
 {
-    [Min(.5f)] public float radius = 1.55f;
+    [Min(.5f)] public float radius = 1.1625f;
+    [Min(.1f)] public float maxStaySeconds = 0.7f;
     [Min(0)] public float acceleration = 25f;
     [Min(1)] public float phaseSeconds = 20f;
     public Renderer backdrop;

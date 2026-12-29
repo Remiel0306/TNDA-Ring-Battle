@@ -5,8 +5,15 @@ public sealed class RingScore : MonoBehaviour
 {
     public int PlayerPoints { get; private set; }
     public int EnemyPoints { get; private set; }
+    public float goalTextSeconds = 1.4f;
+    public float goalFadeSeconds = 0.45f;
+    public bool AnnouncementFinished => !announcing;
 
-    GUIStyle label, digits;
+    GUIStyle label, digits, goalLabel;
+    Font goalFont;
+    bool announcing;
+    bool playerScored;
+    float announceStart;
     static readonly Color Player = new Color(.24f, .91f, 1f);
     static readonly Color Enemy = new Color(1f, .26f, .46f);
 
@@ -14,6 +21,26 @@ public sealed class RingScore : MonoBehaviour
     {
         if (player) PlayerPoints++;
         else EnemyPoints++;
+    }
+
+    public void ShowGoal(bool player)
+    {
+        playerScored = player;
+        announcing = true;
+        announceStart = Time.time;
+    }
+
+    void Update()
+    {
+        if (!announcing)
+        {
+            return;
+        }
+
+        if (Time.time - announceStart >= goalTextSeconds + goalFadeSeconds)
+        {
+            announcing = false;
+        }
     }
 
     void OnGUI()
@@ -31,8 +58,43 @@ public sealed class RingScore : MonoBehaviour
         GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
         DrawRow(24, Player, "PLAYER", PlayerPoints);
         DrawRow(66, Enemy, "AI", EnemyPoints);
+        DrawGoalBanner(scale);
         GUI.color = tint;
         GUI.matrix = previous;
+    }
+
+    void DrawGoalBanner(float scale)
+    {
+        if (!announcing)
+        {
+            return;
+        }
+
+        if (goalLabel == null)
+        {
+            goalFont = Font.CreateDynamicFontFromOSFont(
+                new[] { "Microsoft JhengHei", "Microsoft YaHei", "Arial" }, 64);
+            goalLabel = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontSize = 64,
+                fontStyle = FontStyle.Bold,
+                font = goalFont
+            };
+        }
+
+        float elapsed = Time.time - announceStart;
+        float fade = elapsed <= goalTextSeconds
+            ? 1f
+            : 1f - Mathf.Clamp01((elapsed - goalTextSeconds) / Mathf.Max(0.01f, goalFadeSeconds));
+        Color color = playerScored ? Player : Enemy;
+        float width = Screen.width / scale;
+        float height = Screen.height / scale;
+        GUI.color = new Color(0.016f, 0.012f, 0.059f, 0.72f * fade);
+        GUI.DrawTexture(new Rect(width * 0.5f - 220f, height * 0.5f - 52f, 440f, 104f), Texture2D.whiteTexture);
+        goalLabel.normal.textColor = new Color(color.r, color.g, color.b, fade);
+        GUI.Label(new Rect(0f, height * 0.5f - 52f, width, 104f),
+            playerScored ? "藍方進球" : "紅方進球", goalLabel);
     }
 
     void DrawRow(float y, Color color, string team, int points)
