@@ -120,7 +120,7 @@ public sealed class RingScoreView : MonoBehaviour
         enemy.text=liveEnemy.text=red.ToString("00");
     }
 
-    public void Show(bool won)
+    public void Show(bool won, bool deciding)
     {
         hud.gameObject.SetActive(false);
         card.gameObject.SetActive(true);
@@ -128,7 +128,19 @@ public sealed class RingScoreView : MonoBehaviour
         subtitle.text=won?"玩家進球    +1":"對手進球    +1";
         title.text=won?"GOAL!":"AI GOAL";
         hint.text=won?"比賽暫停中    /    按空白鍵提前繼續":"準備重新發球";
+        if (deciding) hint.text = won ? "決勝球    /    按空白鍵查看結果" : "決勝球    /    比賽結束";
         Animate(0,1);
+    }
+
+    public void ShowResult(bool won)
+    {
+        card.anchorMin = card.anchorMax = new Vector2(.5f, .5f);
+        card.anchoredPosition = new Vector2(0,-87);
+        result.alpha = 1;
+        title.text = won ? "VICTORY" : "DEFEAT";
+        subtitle.text = won ? "玩家獲勝" : "AI 獲勝";
+        progress.sizeDelta = new Vector2(524, 3);
+        hint.text = "比賽結束    /    按 R 再玩一局";
     }
 
     public void Animate(float weight,float left)
@@ -140,7 +152,11 @@ public sealed class RingScoreView : MonoBehaviour
 
     public void Hide()
     {
-        if(card) card.gameObject.SetActive(false);
+        if(card)
+        {
+            card.gameObject.SetActive(false);
+            card.anchorMin = card.anchorMax = new Vector2(.5f,0);
+        }
         if(hud) hud.gameObject.SetActive(true);
     }
 

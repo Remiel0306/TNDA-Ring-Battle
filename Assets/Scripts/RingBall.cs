@@ -89,7 +89,7 @@ public class RingBall : MonoBehaviour
     bool playReady;
     bool goalHold;
     RingScore scoreboard;
-    bool GoalPaused => scoreboard && scoreboard.Focusing;
+    bool GoalPaused => scoreboard && (scoreboard.Focusing || scoreboard.GameOver);
     BallOwner owner;
     bool contactPending;
     float contactTime;
@@ -369,6 +369,12 @@ public class RingBall : MonoBehaviour
             if (volley[i]) volley[i].gameObject.SetActive(false);
     }
 
+    public void HoldForResult()
+    {
+        ClearExtraBalls();
+        HoldAfterGoal();
+    }
+
     void HoldAfterGoal()
     {
         goalHold = true;
@@ -457,8 +463,7 @@ public class RingBall : MonoBehaviour
             scoreboard.ShowGoal(playerScored, position, root);
             if (!playerScored)
             {
-                root.ClearExtraBalls();
-                root.HoldAfterGoal();
+                root.HoldForResult();
                 root.skipFrame = Time.frameCount;
             }
             return true;

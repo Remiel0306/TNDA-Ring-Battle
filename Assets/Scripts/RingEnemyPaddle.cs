@@ -68,6 +68,12 @@ public class RingEnemyPaddle : MonoBehaviour
         ApplyStunColor();
     }
 
+    public void ClearStun()
+    {
+        stunUntil = 0f;
+        heavyStun = false;
+    }
+
     public bool Stunned => Time.time < stunUntil;
 
     public void Stun(float seconds)

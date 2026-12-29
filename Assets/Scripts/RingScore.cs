@@ -9,7 +9,10 @@ public sealed class RingScore : MonoBehaviour
     public int EnemyPoints { get; private set; }
     [Min(1)] public float focusSeconds = 2.6f;
     [Range(1.2f, 3f)] public float zoom = 2.15f;
-    public bool AnnouncementFinished => !announcing;
+    public const int WinningScore = 5;
+    public bool GameOver { get; private set; }
+    bool DecidingGoal => PlayerPoints >= WinningScore || EnemyPoints >= WinningScore;
+    public bool AnnouncementFinished => !announcing && !GameOver;
     public bool Focusing => announcing && playerScored;
 
     bool announcing, playerScored, skipRequested;
@@ -28,7 +31,7 @@ public sealed class RingScore : MonoBehaviour
 
     public void ShowGoal(bool player, Vector3 hit, RingBall root)
     {
-        if (announcing) return;
+        if (!AnnouncementFinished) return;
         if (player) PlayerPoints++;
         else EnemyPoints++;
         playerScored = player;
@@ -37,12 +40,13 @@ public sealed class RingScore : MonoBehaviour
         elapsed = 0;
         duration = player ? Mathf.Max(1, focusSeconds) : 1.65f;
         ui.SetScore(PlayerPoints, EnemyPoints);
-        ui.Show(player);
-        if (!player) return;
+        ui.Show(player, DecidingGoal);
+        if (!player && !DecidingGoal) return;
 
         server = root;
         speedBefore = Time.timeScale;
         Time.timeScale = 0;
+        if (!player) return;
         view = Camera.main;
         if (!view) return;
         if (view.TryGetComponent(out RingCameraShake shake)) shake.StopShake();
@@ -53,6 +57,11 @@ public sealed class RingScore : MonoBehaviour
 
     void LateUpdate()
     {
+        if (GameOver)
+        {
+            if (Input.GetKeyDown(KeyCode.R)) RestartMatch();
+            return;
+        }
         if (!announcing) return;
         elapsed += Time.unscaledDeltaTime;
         if (Focusing && Input.GetKeyDown(KeyCode.Space)) Skip();
@@ -86,19 +95,50 @@ public sealed class RingScore : MonoBehaviour
     void Finish()
     {
         if (!announcing) return;
-        bool resume = Focusing;
         announcing = false;
-        if (ui) ui.Hide();
-        if (!resume) return;
-        if (view)
+        if (playerScored && view)
         {
             view.transform.position = home;
             view.orthographicSize = sizeBefore;
         }
+        if (DecidingGoal)
+        {
+            GameOver = true;
+            if (playerScored && server) server.HoldForResult();
+            if (ui) ui.ShowResult(playerScored);
+            return;
+        }
+        if (ui) ui.Hide();
+        if (playerScored) ResumePlay();
+    }
+
+    public void RestartMatch()
+    {
+        if (!GameOver) return;
+        GameOver = false;
+        PlayerPoints = EnemyPoints = 0;
+        ui.SetScore(0, 0);
+        ui.Hide();
+        FindObjectOfType<RingPaddle>()?.ClearStun();
+        FindObjectOfType<RingEnemyPaddle>()?.ClearStun();
+        ResumePlay();
+    }
+
+    void ResumePlay()
+    {
         Time.timeScale = speedBefore;
         if (server && server.isActiveAndEnabled) server.EndGoalFocus();
         server = null;
     }
 
-    void OnDisable() => Finish();
+    void OnDisable()
+    {
+        if (announcing) Finish();
+        if (GameOver) Time.timeScale = speedBefore;
+    }
+
+    void OnEnable()
+    {
+        if (GameOver) Time.timeScale = 0;
+    }
 }

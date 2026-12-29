@@ -46,6 +46,12 @@ public class RingPaddle : MonoBehaviour
     public bool PowerHeld { get; private set; }
     public bool PowerReleasedThisFrame { get; private set; }
     public Vector3 FaceDirection => -transform.forward;
+    public void ClearStun()
+    {
+        stunUntil = 0f;
+        heavyStun = false;
+    }
+
     public bool Stunned => Time.time < stunUntil;
     public bool PowerAiming => powerAiming;
     public float AimSpinDegrees => Mathf.DeltaAngle(angle * Mathf.Rad2Deg, aimAngle * Mathf.Rad2Deg);
