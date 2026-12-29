@@ -93,6 +93,7 @@ public class RingBall : MonoBehaviour
     float powerPeakSpeed;
     int boostBounceCount;
     bool playReady;
+    bool stageHidden;
     bool goalHold;
     bool serveAfterGoal;
     bool serveTowardPlayer;
@@ -126,7 +127,14 @@ public class RingBall : MonoBehaviour
     Material powerAimLineMaterial;
 
     public float Radius => radius;
+    public float PowerSpeed => powerSpeed;
     public Vector3 PlanarVelocity => velocity;
+    public Vector3 StageVelocity => velocity;
+    public Color TeamColor => owner == BallOwner.Player ? PlayerColor :
+        owner == BallOwner.Enemy ? EnemyColor : NeutralColor;
+    public bool StageLive => playReady && !stageHidden && !goalHold && gameObject.activeInHierarchy;
+    public bool IsStagePrimary => primary == null;
+    public RingBall StageRoot => primary ? primary : this;
     public bool IsInPlay => playReady && !frozen && !inPocket && !goalHold;
     public bool IsPowerAiming => powerAiming || parryAiming;
     public LineRenderer AimLine => powerAimLine;
@@ -191,6 +199,11 @@ public class RingBall : MonoBehaviour
             return;
         }
 
+        if (stageHidden)
+        {
+            return;
+        }
+
         if (!playReady)
         {
             BeginPlay();
@@ -248,10 +261,19 @@ public class RingBall : MonoBehaviour
 
     bool Advance(float dt)
     {
-        ApplyBlackHole(dt);
+        if (FindObjectOfType<RingStageThree>() == null)
+        {
+            ApplyBlackHole(dt);
+        }
         Vector3 position = transform.position + velocity * dt;
         position.y = arena.FloorY + radius;
-        if (HandleGoals(ref position)) return false;
+        RingStageThree stageThree = FindObjectOfType<RingStageThree>();
+        if (stageThree != null && stageThree.ScoringLocked && RingBoxHit.Overlaps(owner == BallOwner.Player ? enemyGoal : playerGoal, position, radius))
+        {
+            RingBoxHit.TryHit(owner == BallOwner.Player ? enemyGoal : playerGoal, ref position, radius, ref velocity);
+            velocity = velocity.normalized * currentSpeed;
+        }
+        else if (HandleGoals(ref position)) return false;
         if (BounceOnWall(ref position))
         {
             Sound(RingAudio.Cue.Wall);
@@ -376,7 +398,7 @@ public class RingBall : MonoBehaviour
                 ConsumeThreatBounce();
             }
         }
-        else if (!ignoreField && TryVolley(position)) return false;
+        else if (FindObjectOfType<RingStageThree>() == null && !ignoreField && TryVolley(position)) return false;
         RingStageTwo stageTwo = FindObjectOfType<RingStageTwo>();
         if (stageTwo != null && stageTwo.TryHitPillar(ref position, radius, ref velocity, ref spin))
         {
@@ -385,6 +407,10 @@ public class RingBall : MonoBehaviour
             playerDirectShot = false;
             currentSpeed = Mathf.Min(24f, currentSpeed * stageTwo.LastHitSpeedScale);
             velocity = velocity.normalized * currentSpeed;
+        }
+        if (stageThree != null && stageThree.TryCatch(this, ref position))
+        {
+            return false;
         }
         if (stageTwo != null)
         {
@@ -440,7 +466,63 @@ public class RingBall : MonoBehaviour
     public void Bind(RingArena ringArena, RingPaddle ringPaddle)
     {
         arena = ringArena;
-        paddle = ringPaddle;
+        if (ringPaddle != null)
+        {
+            paddle = ringPaddle;
+        }
+    }
+
+    public void AdoptPrimary(RingBall root)
+    {
+        primary = root;
+    }
+
+    public void StageLaunch(Vector3 start, Vector3 direction, float speed, float shotSpin)
+    {
+        stageHidden = false;
+        playReady = true;
+        goalHold = false;
+        frozen = false;
+        inPocket = false;
+        gameObject.SetActive(true);
+        SetBallVisible(true);
+        transform.position = start;
+        direction.y = 0f;
+        if (direction.sqrMagnitude < 0.0001f)
+        {
+            direction = Vector3.forward;
+        }
+
+        currentSpeed = speed;
+        velocity = direction.normalized * speed;
+        spin = shotSpin;
+        skipFrame = Time.frameCount;
+    }
+
+    public void StagePark()
+    {
+        stageHidden = true;
+        playReady = false;
+        velocity = Vector3.zero;
+        spin = 0f;
+        wake?.Clear();
+        SetBallVisible(false);
+    }
+
+    public void StageReflect(Vector3 normal)
+    {
+        velocity = Vector3.Reflect(velocity, normal);
+        velocity.y = 0f;
+        if (velocity.sqrMagnitude > 0.0001f)
+        {
+            velocity = velocity.normalized * currentSpeed;
+        }
+    }
+
+    public void StageSetVelocity(Vector3 next)
+    {
+        next.y = 0f;
+        velocity = next.sqrMagnitude > 0.0001f ? next.normalized * currentSpeed : velocity;
     }
 
     public void EndGoalFocus()
@@ -457,9 +539,17 @@ public class RingBall : MonoBehaviour
 
     void ClearExtraBalls()
     {
-        if (volley == null) return;
-        for (int i = 1; i < volley.Length; i++)
-            if (volley[i]) volley[i].gameObject.SetActive(false);
+        if (volley != null)
+        {
+            for (int i = 1; i < volley.Length; i++)
+                if (volley[i]) volley[i].gameObject.SetActive(false);
+        }
+
+        RingStageThree stageThree = FindObjectOfType<RingStageThree>();
+        if (stageThree != null)
+        {
+            stageThree.ClearRound();
+        }
     }
 
     public void HoldForResult()
@@ -523,8 +613,14 @@ public class RingBall : MonoBehaviour
         pendingPowerPunish = false;
         SetOwner(BallOwner.Neutral);
         playerDirectShot = false;
+        stageHidden = false;
         SetBallVisible(true);
         PlaceAtCenter();
+        RingStageThree openingStage = FindObjectOfType<RingStageThree>();
+        if (openingStage != null)
+        {
+            openingStage.MarkClearing(this);
+        }
 
         Vector3 direction = ServeDirection();
         velocity = direction * currentSpeed;
@@ -1008,11 +1104,14 @@ public class RingBall : MonoBehaviour
             return;
         }
 
-        float previewSpeed = Mathf.Max(0.1f, (parryAiming ? powerSpeed + launchSpeedBonus : powerSpeed) * SpeedScale);
+        float previewPeak = Mathf.Max(0.1f, (parryAiming ? powerSpeed + launchSpeedBonus : powerSpeed) * SpeedScale);
+        float previewSpeed = previewPeak;
+        int previewBouncesLeft = Mathf.Max(1, powerBounceCount);
+        int previewBoostCount = previewBouncesLeft;
+        bool previewBoost = true;
         float previewSpin = spin * powerSpinMultiplier;
         float powerMaxSpin = maxSpin * Mathf.Max(1f, powerAimSpinScale) * powerSpinMultiplier;
         previewSpin = Mathf.Clamp(previewSpin, -powerMaxSpin, powerMaxSpin);
-        float curveLimit = maxCurveRate * Mathf.Max(1f, powerAimCurveScale);
 
         Vector3 point = powerAimPosition;
         Vector3 direction = powerAimVelocity.sqrMagnitude > 0.0001f
@@ -1030,7 +1129,9 @@ public class RingBall : MonoBehaviour
 
         while (count < points.Length && traveled < maxLength)
         {
-            float dt = step / previewSpeed;
+            float curveScale = previewBoost ? Mathf.Max(1f, powerAimCurveScale) : 1f;
+            float curveLimit = maxCurveRate * curveScale;
+            float dt = step / Mathf.Max(0.1f, previewSpeed);
             if (Mathf.Abs(previewSpin) > 0.0001f)
             {
                 float turnRate = Mathf.Clamp(
@@ -1056,6 +1157,7 @@ public class RingBall : MonoBehaviour
                 direction = Vector3.Reflect(direction, normal);
                 direction.y = 0f;
                 direction.Normalize();
+                ApplyPreviewBounce(ref previewSpeed, ref previewBouncesLeft, previewBoostCount, previewPeak, ref previewBoost);
             }
 
             points[count++] = point;
@@ -1069,6 +1171,24 @@ public class RingBall : MonoBehaviour
         }
 
         powerAimLine.enabled = true;
+    }
+
+    void ApplyPreviewBounce(ref float speed, ref int bouncesLeft, int boostCount, float peak, ref bool boost)
+    {
+        if (bouncesLeft <= 0)
+        {
+            speed = Mathf.Max(0.1f, bounceSpeed * SpeedScale);
+            return;
+        }
+
+        bouncesLeft--;
+        float t = 1f - bouncesLeft / (float)Mathf.Max(1, boostCount);
+        speed = Mathf.Lerp(peak, baseSpeed * SpeedScale, t);
+        if (bouncesLeft <= 0)
+        {
+            speed = Mathf.Max(0.1f, baseSpeed * SpeedScale);
+            boost = false;
+        }
     }
 
     void EnsurePowerAimLine()
@@ -1479,7 +1599,11 @@ public class RingBall : MonoBehaviour
             pocket = FindObjectOfType<RingPillar>();
         }
 
-        if (blackHole == null)
+        if (FindObjectOfType<RingStageThree>() != null)
+        {
+            blackHole = null;
+        }
+        else if (blackHole == null)
         {
             blackHole = FindObjectOfType<RingBlackHole>();
         }

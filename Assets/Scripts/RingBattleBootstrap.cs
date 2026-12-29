@@ -8,7 +8,7 @@ public static class RingBattleBootstrap
 {
     public const string First = "Assets/Scenes/1.unity";
     public const string Second = "Assets/Scenes/2.unity";
-    public const string Third = "Assets/3.unity";
+    public const string Third = "Assets/Scenes/3.unity";
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Register()
@@ -40,6 +40,10 @@ public static class RingBattleBootstrap
         if (scene.path == Second)
         {
             RingStageTwo.Ensure(arena);
+        }
+        else if (scene.path == Third)
+        {
+            RingStageThree.Ensure(arena);
         }
         else
         {

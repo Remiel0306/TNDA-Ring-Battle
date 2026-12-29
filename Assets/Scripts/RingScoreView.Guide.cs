@@ -57,7 +57,11 @@ public sealed partial class RingScoreView
                 break;
             case RingBattleBootstrap.Third:
                 Line("03   第三關",68,56,480,36,Color.white);
-                ShowOrbitFields(panel);
+                Line("中央的洞",588,153,440,24,Cyan);
+                Line("球打進洞會分成三顆，三顆都能得分。",588,208,454,19,Color.white);
+                Line("五秒後只留原本那一顆。場上最多三顆，消失後才能再分裂。",588,248,454,19,Color.white);
+                Line("每 22 秒洞會升起旋轉柱，打進側洞會跟著轉，再從一個管口旋出來。",588,288,454,19,Color.white);
+                Line("柱子維持 20 秒後變回洞。",588,328,454,19,Color.white);
                 break;
             default:
                 Line("關卡指南",68,56,480,36,Color.white);

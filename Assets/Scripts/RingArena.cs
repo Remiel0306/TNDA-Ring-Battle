@@ -48,6 +48,10 @@ public class RingArena : MonoBehaviour
         {
             RingStageTwo.Ensure(this);
         }
+        else if (gameObject.scene.path == RingBattleBootstrap.Third)
+        {
+            RingStageThree.Ensure(this);
+        }
     }
 
     public void Rebuild()
