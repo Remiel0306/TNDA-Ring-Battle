@@ -58,6 +58,12 @@ public class RingBall : MonoBehaviour
     RingPillar pocket;
     RingBlackHole blackHole;
     bool inPocket;
+    bool orbiting;
+    float orbitAngle;
+    float orbitTurned;
+    float orbitSign;
+    float orbitRadius;
+    Vector3 orbitExitDirection;
     float releaseTime;
     Vector3 entryDirection;
     bool ignoreField;
@@ -104,9 +110,10 @@ public class RingBall : MonoBehaviour
     float freezeEndTime;
     Vector3 freezePosition;
     bool powerAiming;
+    bool parryAiming;
     bool aimCurveBoost;
+    static RingBall activeAimBall;
     float powerAimStartUnscaled;
-    float savedTimeScale = 1f;
     Vector3 powerAimPosition;
     Vector3 powerAimVelocity;
     float powerAimSavedSpin;
@@ -116,7 +123,7 @@ public class RingBall : MonoBehaviour
     public float Radius => radius;
     public Vector3 PlanarVelocity => velocity;
     public bool IsInPlay => playReady && !frozen && !inPocket && !goalHold;
-    public bool IsPowerAiming => powerAiming;
+    public bool IsPowerAiming => powerAiming || parryAiming;
     public LineRenderer AimLine => powerAimLine;
 
     public static RingBall Spawn(RingArena arena)
@@ -205,13 +212,19 @@ public class RingBall : MonoBehaviour
             return;
         }
 
+        if (orbiting)
+        {
+            UpdateCenterOrbit(Time.deltaTime);
+            return;
+        }
+
         if (frozen)
         {
             UpdateFrozen();
             return;
         }
 
-        if (powerAiming)
+        if (powerAiming || parryAiming)
         {
             UpdatePowerAim();
             return;
@@ -259,8 +272,16 @@ public class RingBall : MonoBehaviour
             RegisterBounce();
             velocity = velocity.normalized * currentSpeed;
             KeepInsideArena(ref position);
-            bool rightBuffered = paddle.WasRightClickedWithin(parryBufferTime);
-            if (!rightBuffered && paddle.PowerHeld)
+            if (paddle.CanStartParry(parryBufferTime) && !AimTakenByOtherBall())
+            {
+                paddle.ConsumeRightClick();
+                StartParry();
+                BeginParryAim(position);
+                transform.position = powerAimPosition;
+                return false;
+            }
+
+            if (paddle.CanStartPowerAim && !AimTakenByOtherBall())
             {
                 BeginPowerAim(position);
                 transform.position = powerAimPosition;
@@ -285,7 +306,7 @@ public class RingBall : MonoBehaviour
             bool parried = punish && enemy != null && enemy.TryParry();
             if (punish && !parried && enemy != null)
             {
-                enemy.Stun(powerStunSeconds);
+                enemy.Stun(powerStunSeconds * 0.5f);
             }
 
             SetOwner(BallOwner.Enemy);
@@ -312,6 +333,11 @@ public class RingBall : MonoBehaviour
 
             KeepInsideArena(ref position);
             contactPending = false;
+        }
+
+        if (!ignoreField && TryCenterOrbit(transform.position, position))
+        {
+            return false;
         }
 
         if (!ignoreField && blackHole && blackHole.Repelling)
@@ -358,6 +384,7 @@ public class RingBall : MonoBehaviour
         velocity = Vector3.zero;
         frozen = false;
         inPocket = false;
+        orbiting = false;
         parryFlight = false;
         contactPending = false;
         CancelPowerAim(false);
@@ -386,6 +413,7 @@ public class RingBall : MonoBehaviour
         wake?.Clear();
         goalHold = false;
         inPocket = false;
+        orbiting = false;
         ignoreField = true;
         fieldDwell = 0f;
         ApplyScale();
@@ -420,7 +448,6 @@ public class RingBall : MonoBehaviour
     bool HandleGoals(ref Vector3 position)
     {
         if (!goalMotion) goalMotion = arena.GetComponent<RingGoalRotator>();
-        if (goalMotion && goalMotion.IsMoving) return false;
         Transform target = owner == BallOwner.Player ? enemyGoal : playerGoal;
         if (owner != BallOwner.Neutral && RingBoxHit.Overlaps(target, position, radius))
         {
@@ -454,9 +481,101 @@ public class RingBall : MonoBehaviour
         return false;
     }
 
+    bool TryCenterOrbit(Vector3 from, Vector3 to)
+    {
+        if (!blackHole || (pocket && pocket.splitEnabled))
+        {
+            return false;
+        }
+
+        Vector3 center = blackHole.transform.position;
+        center.y = 0f;
+        Vector3 start = from;
+        Vector3 end = to;
+        start.y = 0f;
+        end.y = 0f;
+        float core = CenterOrbitRadius();
+        if (!SegmentHitsCore(start, end, center, core))
+        {
+            return false;
+        }
+
+        Vector3 travel = velocity.sqrMagnitude > 0.0001f ? velocity.normalized : (end - start).normalized;
+        if (travel.sqrMagnitude < 0.0001f)
+        {
+            return false;
+        }
+
+        orbiting = true;
+        orbitExitDirection = travel;
+        orbitSign = Random.value < 0.5f ? -1f : 1f;
+        orbitRadius = Mathf.Max(core, 0.12f);
+        orbitTurned = 0f;
+        Vector3 entry = start - center;
+        if (entry.sqrMagnitude < 0.0001f)
+        {
+            entry = -travel;
+        }
+
+        orbitAngle = Mathf.Atan2(entry.x, entry.z);
+        contactPending = false;
+        wake?.Clear();
+        Sound(RingAudio.Cue.Rotor);
+        PlaceOnOrbit();
+        return true;
+    }
+
+    float CenterOrbitRadius()
+    {
+        float core = pocket ? pocket.radius : 0.27f;
+        return Mathf.Max(0.08f, core * 0.55f);
+    }
+
+    static bool SegmentHitsCore(Vector3 from, Vector3 to, Vector3 center, float core)
+    {
+        Vector3 delta = to - from;
+        float lengthSq = delta.sqrMagnitude;
+        float t = lengthSq > 0.000001f ? Mathf.Clamp01(Vector3.Dot(center - from, delta) / lengthSq) : 0f;
+        Vector3 closest = from + delta * t;
+        return (closest - center).sqrMagnitude <= core * core;
+    }
+
+    void UpdateCenterOrbit(float dt)
+    {
+        float speed = Mathf.Max(currentSpeed, 3f);
+        float step = speed * dt / Mathf.Max(0.05f, orbitRadius);
+        orbitAngle += orbitSign * step;
+        orbitTurned += step;
+        PlaceOnOrbit();
+        if (orbitTurned < Mathf.PI * 2f)
+        {
+            return;
+        }
+
+        orbiting = false;
+        ignoreField = true;
+        fieldDwell = 0f;
+        Vector3 center = blackHole.transform.position;
+        Vector3 exit = center + orbitExitDirection * (orbitRadius + radius + 0.02f);
+        exit.y = arena.FloorY + radius;
+        transform.position = exit;
+        velocity = orbitExitDirection * currentSpeed;
+        skipFrame = Time.frameCount;
+    }
+
+    void PlaceOnOrbit()
+    {
+        Vector3 center = blackHole.transform.position;
+        Vector3 point = center + new Vector3(Mathf.Sin(orbitAngle), 0f, Mathf.Cos(orbitAngle)) * orbitRadius;
+        point.y = arena.FloorY + radius;
+        transform.position = point;
+        Vector3 tangent = new Vector3(Mathf.Cos(orbitAngle), 0f, -Mathf.Sin(orbitAngle)) * orbitSign;
+        velocity = tangent.normalized * currentSpeed;
+    }
+
     bool TryVolley(Vector3 position)
     {
-        if (!pocket || owner == BallOwner.Neutral || !pocket.Contains(position)) return false;
+        if (!pocket || !pocket.splitEnabled || owner == BallOwner.Neutral || !pocket.Contains(position)) return false;
         if (velocity.sqrMagnitude < .000001f) return false;
 
         // Keep this ball active while waiting so it still occupies one slot.
@@ -558,14 +677,16 @@ public class RingBall : MonoBehaviour
             return;
         }
 
-        bool rightBuffered = paddle.WasRightClickedWithin(parryBufferTime)
-            || paddle.LastRightPressTime >= contactTime;
+        bool rightBuffered = paddle.CanStartParry(parryBufferTime)
+            || (!paddle.RightHeld && paddle.LastRightPressTime >= contactTime);
 
-        if (rightBuffered && Time.time - contactTime <= parryBufferTime)
+        if (rightBuffered && Time.time - contactTime <= parryBufferTime
+            && !AimTakenByOtherBall())
         {
             paddle.ConsumeRightClick();
             paddle.ConsumeLeftClick();
             StartParry();
+            BeginParryAim(transform.position);
             pendingPowerPunish = false;
             contactPending = false;
             return;
@@ -586,7 +707,7 @@ public class RingBall : MonoBehaviour
         }
 
         pendingPowerPunish = false;
-        paddle.Stun(powerStunSeconds);
+        paddle.Stun(powerStunSeconds * 0.5f);
     }
 
     RingEnemyPaddle EnemyPaddle()
@@ -650,8 +771,7 @@ public class RingBall : MonoBehaviour
         powerAimVelocity = velocity;
         powerAimSavedSpin = spin;
         contactPending = false;
-        savedTimeScale = Time.timeScale;
-        Time.timeScale = Mathf.Clamp(powerAimTimeScale, 0.05f, 1f);
+        ClaimAimTime();
         if (paddle != null)
         {
             paddle.BeginPowerAim();
@@ -667,16 +787,33 @@ public class RingBall : MonoBehaviour
         ApplyAimSpin();
         DrawPowerAimLine();
 
-        bool released = paddle != null && paddle.PowerReleasedThisFrame;
+        bool released = paddle != null && (parryAiming
+            ? paddle.RightReleasedThisFrame
+            : paddle.PowerReleasedThisFrame);
         if (released)
         {
-            FirePowerAim();
+            if (parryAiming)
+            {
+                FireParryAim();
+            }
+            else
+            {
+                FirePowerAim();
+            }
+
             return;
         }
 
         if (Time.unscaledTime - powerAimStartUnscaled >= Mathf.Max(0.05f, powerAimSeconds))
         {
-            CancelPowerAim(true);
+            if (parryAiming)
+            {
+                FireParryAim();
+            }
+            else
+            {
+                CancelPowerAim(true);
+            }
         }
     }
 
@@ -690,7 +827,7 @@ public class RingBall : MonoBehaviour
             paddle.EndPowerAim(true);
         }
 
-        RestoreTimeScale();
+        ReleaseAimTime();
         HidePowerAimLine();
         powerAiming = false;
         velocity = powerAimVelocity;
@@ -708,7 +845,7 @@ public class RingBall : MonoBehaviour
 
     void CancelPowerAim(bool resumeBounce)
     {
-        if (!powerAiming && Time.timeScale == savedTimeScale)
+        if (!powerAiming && !parryAiming)
         {
             HidePowerAimLine();
             return;
@@ -719,10 +856,11 @@ public class RingBall : MonoBehaviour
             paddle.EndPowerAim(false);
         }
 
-        RestoreTimeScale();
+        ReleaseAimTime();
         HidePowerAimLine();
-        bool wasAiming = powerAiming;
+        bool wasAiming = powerAiming || parryAiming;
         powerAiming = false;
+        parryAiming = false;
         if (!wasAiming || !resumeBounce)
         {
             return;
@@ -736,12 +874,26 @@ public class RingBall : MonoBehaviour
         skipFrame = Time.frameCount;
     }
 
-    void RestoreTimeScale()
+    bool AimTakenByOtherBall()
     {
-        if (Time.timeScale != savedTimeScale)
+        return activeAimBall != null && activeAimBall != this && activeAimBall.IsPowerAiming;
+    }
+
+    void ClaimAimTime()
+    {
+        activeAimBall = this;
+        Time.timeScale = Mathf.Clamp(powerAimTimeScale, 0.05f, 1f);
+    }
+
+    void ReleaseAimTime()
+    {
+        if (activeAimBall != null && activeAimBall != this)
         {
-            Time.timeScale = savedTimeScale <= 0f ? 1f : savedTimeScale;
+            return;
         }
+
+        activeAimBall = null;
+        Time.timeScale = 1f;
     }
 
     void ApplyAimSpin()
@@ -765,7 +917,7 @@ public class RingBall : MonoBehaviour
             return;
         }
 
-        float previewSpeed = Mathf.Max(0.1f, powerSpeed * SpeedScale);
+        float previewSpeed = Mathf.Max(0.1f, (parryAiming ? powerSpeed + launchSpeedBonus : powerSpeed) * SpeedScale);
         float previewSpin = spin * powerSpinMultiplier;
         float powerMaxSpin = maxSpin * Mathf.Max(1f, powerAimSpinScale) * powerSpinMultiplier;
         previewSpin = Mathf.Clamp(previewSpin, -powerMaxSpin, powerMaxSpin);
@@ -887,10 +1039,68 @@ public class RingBall : MonoBehaviour
     void StartParry()
     {
         Sound(RingAudio.Cue.Parry);
-        parryFlight = true;
-        parryBounceTime = Time.time;
+        parryFlight = false;
+        frozen = false;
         contactPending = false;
         powerBouncesLeft = 0;
+        pendingPowerPunish = false;
+    }
+
+    void BeginParryAim(Vector3 position)
+    {
+        parryAiming = true;
+        powerAiming = false;
+        powerAimStartUnscaled = Time.unscaledTime;
+        powerAimPosition = position;
+        powerAimPosition.y = arena.FloorY + radius;
+        powerAimVelocity = ParryLaunchDirection();
+        powerAimSavedSpin = spin;
+        contactPending = false;
+        ClaimAimTime();
+        if (paddle != null)
+        {
+            paddle.BeginPowerAim();
+        }
+
+        SetBallColor(new Color(1f, 0.85f, 0.2f));
+        ApplyAimSpin();
+        DrawPowerAimLine();
+    }
+
+    Vector3 ParryLaunchDirection()
+    {
+        Vector3 direction = paddle != null ? paddle.FaceDirection : Vector3.forward;
+        direction.y = 0f;
+        if (direction.sqrMagnitude < 0.0001f)
+        {
+            direction = arena.Center - transform.position;
+            direction.y = 0f;
+        }
+
+        direction.Normalize();
+        float side = paddle != null ? paddle.GetHitSide(transform.position) : 0f;
+        return Quaternion.AngleAxis(side * launchAngle, Vector3.up) * direction;
+    }
+
+    void FireParryAim()
+    {
+        ApplyAimSpin();
+        float firedSpin = spin;
+        if (paddle != null)
+        {
+            paddle.ConsumeRightClick();
+            paddle.EndPowerAim(true);
+        }
+
+        ReleaseAimTime();
+        HidePowerAimLine();
+        parryAiming = false;
+        frozen = false;
+        velocity = powerAimVelocity;
+        spin = firedSpin;
+        aimCurveBoost = true;
+        LaunchFromParry();
+        skipFrame = Time.frameCount;
     }
 
     void UpdateParryFlight(ref Vector3 position)
@@ -944,24 +1154,12 @@ public class RingBall : MonoBehaviour
         powerThreatFrom = BallOwner.Player;
         powerThreatBounces = Mathf.Max(1, powerStunBounces);
 
-
-        Vector3 direction = paddle != null ? paddle.FaceDirection : Vector3.forward;
-        direction.y = 0f;
-        if (direction.sqrMagnitude < 0.0001f)
-        {
-            direction = arena.Center - transform.position;
-            direction.y = 0f;
-        }
-
-        direction.Normalize();
-        float side = paddle != null ? paddle.GetHitSide(transform.position) : 0f;
-        direction = Quaternion.AngleAxis(side * launchAngle, Vector3.up) * direction;
+        Vector3 direction = velocity.sqrMagnitude > 0.0001f ? velocity.normalized : ParryLaunchDirection();
+        spin *= powerSpinMultiplier;
+        float spinScale = aimCurveBoost ? Mathf.Max(1f, powerAimSpinScale) : 1f;
+        float powerMaxSpin = maxSpin * spinScale * powerSpinMultiplier;
+        spin = Mathf.Clamp(spin, -powerMaxSpin, powerMaxSpin);
         velocity = direction * currentSpeed;
-
-        if (paddle != null)
-        {
-            ApplyPaddleSpin(paddle.AngularSpeed);
-        }
     }
 
     void ConsumeThreatBounce()

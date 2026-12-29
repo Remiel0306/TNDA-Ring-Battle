@@ -7,6 +7,7 @@ public class RingPillar : MonoBehaviour
     [Range(5, 35)] public float spread = 14f;
     [Min(0)] public float splitDelay = .5f;
     public float shotSpeed = 9f;
+    public bool splitEnabled = true;
 
     public bool Contains(Vector3 position)
     {

@@ -120,14 +120,15 @@ float3 field(float2 p,float a,float r,float t){
         float disk=length(q*float2(1,5.8));
         c+=float3(1,.64,.32)*glow(disk-.36,.09)*(.5+gas)*saturate(.4-q.y*30+abs(q.x)*3);
     }else{
-        float2 q=rot(p/_Range,t*.4);
-        float e=max(-q.y,abs(q.x)*.866025+q.y*.5);
-        float tri=e-.124;
-        c+=ink*(glow(tri,.012)+.27*glow(tri,.067)+.53*glow(tri-.043,.004));
-        if(tri<0){
-            float facet=step(-q.y,abs(q.x)*.866025+q.y*.5);
-            c=ink*(.26+.55*e/.124+.2*sign(q.x)*facet)+float3(.04,.06,.22);
-            c+=glow(e-.071,.004)*.72+glow(e,.025);
+        float2 q=rot(p/_Range,t*.35);
+        float planet=length(q)-.20;
+        float shade=saturate(.55+.45*q.x+.18*q.y);
+        c+=ink*(glow(planet,.012)+.28*glow(planet,.06));
+        if(planet<0){
+            float bands=0.5+0.5*sin(q.y*28+t*1.4);
+            c=ink*(.22+.55*shade)+float3(.05,.08,.16);
+            c+=ink*bands*.18;
+            c+=float3(.75,1,.9)*glow(length(q)-.20,.01);
         }
     }
     return c;

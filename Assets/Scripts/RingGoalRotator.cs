@@ -6,7 +6,7 @@ public class RingGoalRotator : MonoBehaviour
 {
     [Min(1)] public float interval = 20f;
     [Min(0)] public float previewSeconds = 3f;
-    [Min(.01f)] public float moveSeconds = 1.5f;
+    [Min(.01f)] public float moveSeconds = 0.6f;
     public bool IsMoving { get; private set; }
 
     RingArena arena;

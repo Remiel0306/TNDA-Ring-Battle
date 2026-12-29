@@ -15,6 +15,8 @@ public class RingPaddle : MonoBehaviour
     public float maxDegreesPerSecond = 270f;
     public bool lockCursorInRange = true;
     public float cursorSensitivity = 25f;
+    public float mouseSlideSensitivity = 16f;
+    [Range(0.05f, 1f)] public float aimSlideSensitivityScale = 0.5f;
     public bool enableArrowKeys = true;
     public float keyDegreesPerSecond = 270f;
     public float stunSpeedScale = 0.35f;
@@ -37,6 +39,9 @@ public class RingPaddle : MonoBehaviour
     Material ghostMaterial;
     bool powerAiming;
     float aimAngle;
+    float targetAngle;
+    bool ignoreParryUntilRelease;
+    bool ignorePowerUntilRelease;
 
     public float AngularSpeed { get; private set; }
 
@@ -45,6 +50,15 @@ public class RingPaddle : MonoBehaviour
     public bool LeftPressedThisFrame { get; private set; }
     public bool PowerHeld { get; private set; }
     public bool PowerReleasedThisFrame { get; private set; }
+    public bool RightHeld { get; private set; }
+    public bool RightReleasedThisFrame { get; private set; }
+    public bool CanStartPowerAim => !ignorePowerUntilRelease && PowerHeld;
+
+    public bool CanStartParry(float bufferTime)
+    {
+        return !ignoreParryUntilRelease
+            && (RightHeld || WasRightClickedWithin(bufferTime));
+    }
     public Vector3 FaceDirection => -transform.forward;
     public bool Stunned => Time.time < stunUntil;
     public bool PowerAiming => powerAiming;
@@ -98,6 +112,7 @@ public class RingPaddle : MonoBehaviour
         toCamera.y = 0f;
         angle = Mathf.Atan2(toCamera.x, toCamera.z);
         previousAngle = angle;
+        targetAngle = angle;
 
         angleReady = true;
         ApplyPose();
@@ -131,12 +146,13 @@ public class RingPaddle : MonoBehaviour
                 {
                     ReadMouseClicks();
                     UpdateCursorLock();
-                    FollowMouse();
+                    MoveWithMouseSlide(Time.deltaTime);
                 }
 
                 UpdateAngularSpeed();
             }
 
+            UpdateAimLocks();
             ApplyStunColor();
 
         }
@@ -145,6 +161,8 @@ public class RingPaddle : MonoBehaviour
             AngularSpeed = 0f;
             PowerHeld = false;
             PowerReleasedThisFrame = false;
+            RightHeld = false;
+            RightReleasedThisFrame = false;
             ReleaseCursorLock();
         }
 
@@ -181,6 +199,8 @@ public class RingPaddle : MonoBehaviour
             LastLeftPressTime = Time.time;
         }
 
+        RightHeld = Input.GetMouseButton(1);
+        RightReleasedThisFrame = Input.GetMouseButtonUp(1);
         if (Input.GetMouseButtonDown(1))
         {
             LastRightPressTime = Time.time;
@@ -193,6 +213,8 @@ public class RingPaddle : MonoBehaviour
         LeftPressedThisFrame = Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.DownArrow);
         PowerReleasedThisFrame = (Input.GetKeyUp(KeyCode.UpArrow) || Input.GetKeyUp(KeyCode.DownArrow)) && !up;
         PowerHeld = up;
+        RightHeld = false;
+        RightReleasedThisFrame = false;
         if (LeftPressedThisFrame)
         {
             LastLeftPressTime = Time.time;
@@ -243,6 +265,8 @@ public class RingPaddle : MonoBehaviour
 
         powerAiming = false;
         AngularSpeed = 0f;
+        targetAngle = angle;
+        LockAimButtonsUntilRelease();
         if (ghost)
         {
             ghost.gameObject.SetActive(false);
@@ -260,32 +284,15 @@ public class RingPaddle : MonoBehaviour
         {
             ReadMouseClicks();
             UpdateCursorLock();
-            UpdateAimFromMouse();
+            MoveAimWithMouseSlide();
         }
 
         ShowAimTarget();
     }
 
-    void UpdateAimFromMouse()
+    void MoveAimWithMouseSlide()
     {
-        Vector3 target = cursorWorldPos;
-        if (!cursorLockActive)
-        {
-            Camera camera = Camera.main;
-            if (!camera || !TryProject(camera, Input.mousePosition, out target))
-            {
-                return;
-            }
-        }
-
-        Vector3 offset = target - arena.Center;
-        offset.y = 0f;
-        if (offset.sqrMagnitude < .0001f)
-        {
-            return;
-        }
-
-        aimAngle = Mathf.Atan2(offset.x, offset.z);
+        aimAngle += MouseSlideDegrees(aimAngle) * Mathf.Deg2Rad;
     }
 
     void MoveAimWithArrowKeys()
@@ -311,7 +318,7 @@ public class RingPaddle : MonoBehaviour
             return;
         }
 
-        float step = input * ScreenTurnSign() * Mathf.Max(1f, keyDegreesPerSecond) * Time.unscaledDeltaTime;
+        float step = input * ScreenTurnSign() * Mathf.Max(1f, keyDegreesPerSecond) * AimSensitivityScale() * Time.unscaledDeltaTime;
         aimAngle += step * Mathf.Deg2Rad;
     }
 
@@ -323,6 +330,33 @@ public class RingPaddle : MonoBehaviour
     public void ConsumeRightClick()
     {
         LastRightPressTime = -999f;
+        RightReleasedThisFrame = false;
+    }
+
+    public void LockAimButtonsUntilRelease()
+    {
+        if (RightHeld)
+        {
+            ignoreParryUntilRelease = true;
+        }
+
+        if (PowerHeld)
+        {
+            ignorePowerUntilRelease = true;
+        }
+    }
+
+    void UpdateAimLocks()
+    {
+        if (!RightHeld)
+        {
+            ignoreParryUntilRelease = false;
+        }
+
+        if (!PowerHeld)
+        {
+            ignorePowerUntilRelease = false;
+        }
     }
 
     void EnsureArena()
@@ -350,6 +384,7 @@ public class RingPaddle : MonoBehaviour
 
         angle = Mathf.Atan2(offset.x, offset.z);
         previousAngle = angle;
+        targetAngle = angle;
 
         angleReady = true;
     }
@@ -392,16 +427,6 @@ public class RingPaddle : MonoBehaviour
         {
             BeginCursorLock(camera);
         }
-
-        virtualScreenPos.x += Input.GetAxisRaw("Mouse X") * cursorSensitivity;
-        virtualScreenPos.y += Input.GetAxisRaw("Mouse Y") * cursorSensitivity;
-        // Keep the target independent of the paddle while it catches up.
-        Rect viewport = camera.pixelRect;
-        virtualScreenPos.x = Mathf.Clamp(virtualScreenPos.x, viewport.xMin, viewport.xMax);
-        virtualScreenPos.y = Mathf.Clamp(virtualScreenPos.y, viewport.yMin, viewport.yMax);
-        if (TryProject(camera, virtualScreenPos, out Vector3 hit))
-            cursorWorldPos = hit;
-        UpdateCursorMarker();
     }
 
     void BeginCursorLock(Camera camera)
@@ -409,10 +434,6 @@ public class RingPaddle : MonoBehaviour
         cursorLockActive = true;
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
-        cursorWorldPos = transform.position;
-        cursorWorldPos.y = arena.FloorY;
-        virtualScreenPos = camera.WorldToScreenPoint(cursorWorldPos);
-        EnsureCursorMarker();
     }
 
     bool TryProject(Camera camera, Vector2 screen, out Vector3 hit)
@@ -543,6 +564,7 @@ public class RingPaddle : MonoBehaviour
         cursorWorldPos = transform.position;
         cursorWorldPos.y = arena.FloorY;
         virtualScreenPos = camera.WorldToScreenPoint(cursorWorldPos);
+        targetAngle = angle;
     }
 
     bool MoveWithArrowKeys()
@@ -571,6 +593,7 @@ public class RingPaddle : MonoBehaviour
         float screenSign = ScreenTurnSign();
         float step = input * screenSign * Mathf.Max(1f, keyDegreesPerSecond) * StunScale() * Time.deltaTime;
         angle += step * Mathf.Deg2Rad;
+        targetAngle = angle;
         if (ghost)
         {
             ghost.gameObject.SetActive(false);
@@ -600,15 +623,60 @@ public class RingPaddle : MonoBehaviour
         return along >= 0f ? 1f : -1f;
     }
 
-    void FollowMouse()
+    void MoveWithMouseSlide(float dt)
     {
-        Vector3 target = cursorWorldPos;
-        if (!cursorLockActive)
+        targetAngle += MouseSlideDegrees(targetAngle) * Mathf.Deg2Rad;
+        float current = angle * Mathf.Rad2Deg;
+        float desired = targetAngle * Mathf.Rad2Deg;
+        float step = Mathf.Max(1f, maxDegreesPerSecond) * StunScale() * dt;
+        angle = Mathf.MoveTowardsAngle(current, desired, step) * Mathf.Deg2Rad;
+        ShowTarget(desired);
+    }
+
+    float MouseSlideDegrees(float fromAngle)
+    {
+        Vector2 mouse = new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y"));
+        if (mouse.sqrMagnitude < 0.000001f)
         {
-            Camera camera = Camera.main;
-            if (!camera || !TryProject(camera, Input.mousePosition, out target)) return;
+            return 0f;
         }
-        MoveTowardCursor(target, Time.deltaTime);
+
+        Vector2 tangent = ScreenRingTangent(fromAngle);
+        if (tangent.sqrMagnitude < 0.0001f)
+        {
+            return 0f;
+        }
+
+        float along = Vector2.Dot(mouse, tangent.normalized);
+        float sensitivity = Mathf.Max(0.1f, mouseSlideSensitivity);
+        if (powerAiming)
+        {
+            sensitivity *= AimSensitivityScale();
+        }
+
+        return along * sensitivity;
+    }
+
+    float AimSensitivityScale()
+    {
+        return Mathf.Clamp(aimSlideSensitivityScale, 0.05f, 1f);
+    }
+
+    Vector2 ScreenRingTangent(float fromAngle)
+    {
+        Camera camera = Camera.main;
+        if (camera == null || arena == null)
+        {
+            return Vector2.zero;
+        }
+
+        float radius = arena.InnerRadius - thickness * 0.5f - inwardOffset;
+        radius = Mathf.Max(0.1f, radius);
+        Vector3 here = arena.Center + new Vector3(Mathf.Sin(fromAngle), 0f, Mathf.Cos(fromAngle)) * radius;
+        Vector3 tangent = new Vector3(Mathf.Cos(fromAngle), 0f, -Mathf.Sin(fromAngle));
+        Vector3 screenHere = camera.WorldToScreenPoint(here);
+        Vector3 screenNext = camera.WorldToScreenPoint(here + tangent);
+        return new Vector2(screenNext.x - screenHere.x, screenNext.y - screenHere.y);
     }
 
     void MoveTowardCursor(Vector3 target, float dt)
