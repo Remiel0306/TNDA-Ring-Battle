@@ -755,52 +755,7 @@ public class RingPaddle : MonoBehaviour
 
     public bool TryHit(ref Vector3 ballPosition, float ballRadius, ref Vector3 ballVelocity)
     {
-        Vector3 local = transform.InverseTransformPoint(ballPosition);
-        float halfWidth = width * 0.5f;
-        float halfThickness = thickness * 0.5f;
-
-        float closestX = Mathf.Clamp(local.x, -halfWidth, halfWidth);
-        float closestZ = Mathf.Clamp(local.z, -halfThickness, halfThickness);
-        Vector3 closestLocal = new Vector3(closestX, local.y, closestZ);
-        Vector3 closestWorld = transform.TransformPoint(closestLocal);
-
-        Vector3 delta = ballPosition - closestWorld;
-        delta.y = 0f;
-        float distance = delta.magnitude;
-
-        bool centerInside = Mathf.Abs(local.x) <= halfWidth && Mathf.Abs(local.z) <= halfThickness;
-        if (!centerInside && distance >= ballRadius)
-        {
-            return false;
-        }
-
-        Vector3 normal;
-        if (centerInside || distance < 0.0001f)
-        {
-            float pushX = halfWidth - Mathf.Abs(local.x);
-            float pushZ = halfThickness - Mathf.Abs(local.z);
-            if (pushX < pushZ)
-            {
-                normal = transform.right * Mathf.Sign(local.x == 0f ? 1f : local.x);
-            }
-            else
-            {
-                normal = transform.forward * Mathf.Sign(local.z == 0f ? 1f : local.z);
-            }
-        }
-        else
-        {
-            normal = delta / distance;
-        }
-
-        normal.y = 0f;
-        normal.Normalize();
-
-        float penetration = centerInside ? ballRadius : ballRadius - distance;
-        ballPosition += normal * (penetration + 0.001f);
-        ballVelocity = Vector3.Reflect(ballVelocity, normal);
-        ballVelocity.y = 0f;
-        return true;
+        return RingBoxHit.TryHit(transform, ref ballPosition, ballRadius, ref ballVelocity);
     }
 
     float StunScale()
