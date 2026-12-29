@@ -2,7 +2,7 @@
 
 一款單人對戰 AI 的 360° 太空球賽。你操控青藍色琉璃拍，沿圓周守住自己的球門。黑洞出現時，把球打進核心就能分三路進攻。換成三角行星後，同一條路線會被斥力推開。
 
-**Unity 2022.3.62f3** · [主場景](Assets/1.unity) · [更新紀錄](CHANGELOG.md)
+**Unity 2022.3.9f1** · [主場景](Assets/1.unity) · [更新紀錄](CHANGELOG.md)
 
 ![Galaxy 競技場。橙色光圈標示黑洞的吸引範圍，箭頭朝向核心。](Docs/Galaxy/Glass-Arena.png)
 
@@ -10,7 +10,7 @@
 
 1. 解壓縮完整專案，找到包含 Assets 的資料夾。
 2. 在 Unity Hub 選擇 **Add → Add project from disk**，選取直接包含 `Assets`、`Packages` 和 `ProjectSettings` 的資料夾。
-3. 使用 Unity **2022.3.62f3** 開啟專案。等套件匯入完成，在 Project 視窗雙擊 `Assets/1.unity`。
+3. 專案指定 Unity **2022.3.9f1**，進球特寫已在 **2022.3.62f3** 測試。等套件匯入完成，在 Project 視窗雙擊 `Assets/1.unity`。
 4. 按 **Play**，點一下 **Game** 視窗取得輸入焦點。先移動拍子接住白球，熟悉反彈角度。
 
 ## 認識雙方
