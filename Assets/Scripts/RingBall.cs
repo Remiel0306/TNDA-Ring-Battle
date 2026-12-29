@@ -46,11 +46,11 @@ public class RingBall : MonoBehaviour
 
     [Header("Hit Burst")]
     [Tooltip("碰撞核心閃光顏色。")]
-    public Color hitFlashColor = new Color(1f, 0.82f, 0.95f, 1f);
+    public Color hitFlashColor = new Color(1f, 1f, 1f, 1f);
     [Tooltip("沿碰撞法線的光束顏色。")]
-    public Color hitBeamColor = new Color(1f, 0.38f, 0.72f, 1f);
+    public Color hitBeamColor = new Color(0.35f, 0.72f, 1f, 1f);
     [Tooltip("細碎火花顏色。")]
-    public Color hitSparkColor = new Color(1f, 0.72f, 0.9f, 1f);
+    public Color hitSparkColor = new Color(1f, 0.45f, 0.82f, 1f);
     [Tooltip("核心閃光大小。")]
     public float hitFlashSize = 0.34f;
     [Tooltip("光束長度。")]
@@ -63,6 +63,36 @@ public class RingBall : MonoBehaviour
     public int hitSparkCount = 10;
     [Tooltip("碰撞特效整體縮放。")]
     public float hitBurstScale = 1f;
+
+    [Header("Wall Debris")]
+    [Tooltip("撞邊碎石最少數量。")]
+    public int debrisCountMin = 3;
+    [Tooltip("撞邊碎石最多數量。")]
+    public int debrisCountMax = 4;
+    [Tooltip("大碎石相對球直徑的倍率。")]
+    public float debrisLargeScale = 1f;
+    [Tooltip("中碎石最小倍率。")]
+    public float debrisMediumScaleMin = 0.5f;
+    [Tooltip("中碎石最大倍率。")]
+    public float debrisMediumScaleMax = 0.7f;
+    [Tooltip("小碎石最小倍率。")]
+    public float debrisSmallScaleMin = 0.25f;
+    [Tooltip("小碎石最大倍率。")]
+    public float debrisSmallScaleMax = 0.4f;
+    [Tooltip("碎石最短縮小時間。")]
+    public float debrisLifetimeMin = 0.4f;
+    [Tooltip("碎石最長縮小時間。")]
+    public float debrisLifetimeMax = 0.7f;
+    [Tooltip("碎石噴散初速。")]
+    public float debrisSpeed = 1.7f;
+    [Tooltip("碎石自轉速度。")]
+    public float debrisSpin = 260f;
+    [Tooltip("碎石藍色。")]
+    public Color debrisBlueColor = new Color(0.28f, 0.68f, 1f, 1f);
+    [Tooltip("碎石粉色。")]
+    public Color debrisPinkColor = new Color(1f, 0.42f, 0.82f, 1f);
+    [Tooltip("碎石白色。")]
+    public Color debrisWhiteColor = new Color(1f, 1f, 1f, 1f);
     enum BallOwner
     {
         Neutral,
@@ -192,6 +222,7 @@ public class RingBall : MonoBehaviour
     void OnEnable()
     {
         EnsureBindings();
+        RingLowPoly.ApplyMesh(gameObject, RingLowPoly.Icosahedron());
         if (Application.isPlaying && !ballMaterial) ApplyColor();
         ApplyScale();
 
@@ -281,7 +312,9 @@ public class RingBall : MonoBehaviour
         if (BounceOnWall(ref position))
         {
             RingRimGlow.Pulse(arena, position, radius);
-            PlayHitBurst(position, BounceNormal(incoming, velocity, arena.Center - position));
+            Vector3 wallNormal = BounceNormal(incoming, velocity, arena.Center - position);
+            PlayHitBurst(position, wallNormal);
+            PlayWallDebris(position, wallNormal);
             Sound(RingAudio.Cue.Wall);
             RegisterBounce();
             playerDirectShot = false;
@@ -1585,6 +1618,14 @@ public class RingBall : MonoBehaviour
         Renderer renderer = target.GetComponent<Renderer>();
         if (renderer != null && renderer.material != null)
         {
+            bool railPaddle = target.GetComponent<RingPaddle>() != null
+                || target.GetComponent<RingEnemyPaddle>() != null;
+            if (railPaddle)
+            {
+                RingLowPoly.MakeRailPaddle(renderer, color);
+                return;
+            }
+
             if (rails)
             {
                 renderer.material.shader = rails;
@@ -1597,6 +1638,31 @@ public class RingBall : MonoBehaviour
     void ApplyScale()
     {
         transform.localScale = Vector3.one * (radius * 2f);
+    }
+
+    void PlayWallDebris(Vector3 point, Vector3 inward)
+    {
+        if (!Application.isPlaying) return;
+        point.y = arena != null ? arena.FloorY + radius : point.y;
+        int minCount = Mathf.Clamp(debrisCountMin, 3, 4);
+        int maxCount = Mathf.Clamp(debrisCountMax, minCount, 4);
+        RingDebrisBurst.Play(point, inward, new RingDebrisBurst.Settings
+        {
+            count = Random.Range(minCount, maxCount + 1),
+            ballDiameter = radius * 2f,
+            largeScale = debrisLargeScale,
+            mediumScaleMin = debrisMediumScaleMin,
+            mediumScaleMax = debrisMediumScaleMax,
+            smallScaleMin = debrisSmallScaleMin,
+            smallScaleMax = debrisSmallScaleMax,
+            lifetimeMin = debrisLifetimeMin,
+            lifetimeMax = debrisLifetimeMax,
+            speed = debrisSpeed,
+            spin = debrisSpin,
+            blueColor = debrisBlueColor,
+            pinkColor = debrisPinkColor,
+            whiteColor = debrisWhiteColor
+        });
     }
 
     void PlayHitBurst(Vector3 point, Vector3 normal)
@@ -1656,7 +1722,7 @@ public class RingBall : MonoBehaviour
             return;
         }
 
-        Shader shader = rails ? rails : Shader.Find("Standard");
+        Shader shader = Shader.Find("Standard");
         if (shader == null)
         {
             shader = Shader.Find("Diffuse");
@@ -1664,11 +1730,6 @@ public class RingBall : MonoBehaviour
 
         Material material = new Material(shader);
         ballMaterial = material;
-        if (rails)
-        {
-            material.SetFloat("_Orb", 1);
-            material.renderQueue = 3010;
-        }
         material.color = NeutralColor;
         renderer.material = material;
     }

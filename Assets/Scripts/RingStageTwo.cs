@@ -421,9 +421,11 @@ public class RingStageTwo : MonoBehaviour
     void Build()
     {
         pillar = FindOrCreate("Charge Pillar", PrimitiveType.Cylinder, new Vector3(currentRadius * 2f, 0.52f, currentRadius * 2f));
+        RingLowPoly.ApplyMesh(pillar.gameObject, RingLowPoly.Prism());
         EnsurePillarMark();
         pillarRenderer = pillar.GetComponent<Renderer>();
         pillarMaterial = pillarRenderer.material;
+        MakePillarTransparent();
         PaintPillar();
 
         for (int i = 0; i < paddles.Length; i++)
@@ -650,6 +652,16 @@ public class RingStageTwo : MonoBehaviour
         face.localPosition = localPosition;
         face.localRotation = Quaternion.identity;
         face.localScale = new Vector3(1f, 1f, 0.5f);
+        MeshFilter filter = face.GetComponent<MeshFilter>();
+        if (filter != null)
+        {
+            Mesh cube = Resources.GetBuiltinResource<Mesh>("Cube.fbx");
+            if (cube != null)
+            {
+                filter.sharedMesh = cube;
+            }
+        }
+
         face.GetComponent<Renderer>().material.color = color;
     }
 
@@ -701,7 +713,35 @@ public class RingStageTwo : MonoBehaviour
         }
 
         float t = hitsToCharge <= 0 ? 0f : charge / (float)hitsToCharge;
-        pillarMaterial.color = Color.Lerp(new Color(0.35f, 0.78f, 1f), new Color(1f, 0.55f, 0.15f), t);
+        Color color = Color.Lerp(new Color(0.35f, 0.78f, 1f), new Color(1f, 0.55f, 0.15f), t);
+        color.a = 0.5f;
+        pillarMaterial.color = color;
+    }
+
+    void MakePillarTransparent()
+    {
+        if (pillarMaterial == null)
+        {
+            return;
+        }
+
+        if (pillarMaterial.HasProperty("_Mode"))
+        {
+            pillarMaterial.SetFloat("_Mode", 3f);
+            pillarMaterial.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+            pillarMaterial.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+            pillarMaterial.SetInt("_ZWrite", 0);
+            pillarMaterial.DisableKeyword("_ALPHATEST_ON");
+            pillarMaterial.EnableKeyword("_ALPHABLEND_ON");
+            pillarMaterial.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+            pillarMaterial.renderQueue = 3000;
+        }
+
+        if (pillarRenderer != null)
+        {
+            pillarRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            pillarRenderer.receiveShadows = false;
+        }
     }
 
     void HideOrbitField()

@@ -114,7 +114,8 @@ public sealed class RingHitBurst : MonoBehaviour
         EnsureMaterial();
         flash = CreateSystem("Flash", ParticleSystemRenderMode.Billboard, 0f, 0f);
         beams = CreateSystem("Beams", ParticleSystemRenderMode.Stretch, 2.4f, 0.08f);
-        sparks = CreateSystem("Sparks", ParticleSystemRenderMode.Stretch, 1.1f, 0.04f);
+        sparks = CreateSystem("Sparks", ParticleSystemRenderMode.Mesh, 1f, 0f);
+        sparks.GetComponent<ParticleSystemRenderer>().mesh = RingLowPoly.Tetrahedron();
         gameObject.SetActive(false);
     }
 
@@ -197,7 +198,7 @@ public sealed class RingHitBurst : MonoBehaviour
             velocity = Vector3.zero,
             startSize = flashSize,
             startLifetime = 0.12f,
-            startColor = Color.Lerp(flashColor, Color.white, 0.55f)
+            startColor = Color.white
         }, 1);
         flash.Emit(new ParticleSystem.EmitParams
         {
@@ -205,7 +206,7 @@ public sealed class RingHitBurst : MonoBehaviour
             velocity = Vector3.zero,
             startSize = flashSize * 1.55f,
             startLifetime = 0.18f,
-            startColor = new Color(flashColor.r, flashColor.g, flashColor.b, 0.7f)
+            startColor = new Color(beamColor.r, beamColor.g, beamColor.b, 0.7f)
         }, 1);
 
         float beamLength = Mathf.Max(0.05f, settings.beamLength) * scale;
@@ -223,7 +224,7 @@ public sealed class RingHitBurst : MonoBehaviour
                 velocity = direction * (beamLength * 7.5f * lengthJitter),
                 startSize = beamWidth * (1.15f - Mathf.Abs(t) * 0.45f),
                 startLifetime = 0.11f + 0.05f * lengthJitter,
-                startColor = Color.Lerp(beamColor, Color.white, 0.25f + 0.35f * (1f - Mathf.Abs(t)))
+                startColor = BeamColor(beamColor, i)
             }, 1);
         }
 
@@ -236,9 +237,10 @@ public sealed class RingHitBurst : MonoBehaviour
             Vector3 spray = new Vector3(Mathf.Cos(angle), lift, Mathf.Sin(angle)).normalized;
             spray = Vector3.Slerp(spray, normal, 0.35f).normalized;
             float speed = 1.4f + (i % 5) * 0.35f;
-            Color tint = Color.Lerp(sparkColor, Color.white, (i % 4) * 0.18f);
-            if (i % 3 == 0) tint = Color.Lerp(tint, new Color(1f, 0.92f, 0.45f), 0.45f);
-            if (i % 3 == 1) tint = Color.Lerp(tint, new Color(0.55f, 0.9f, 1f), 0.4f);
+            Color tint = sparkColor;
+            if (i % 3 == 0) tint = new Color(0.32f, 0.7f, 1f, 1f);
+            else if (i % 3 == 1) tint = Color.Lerp(sparkColor, Color.white, 0.2f);
+            else tint = Color.white;
             sparks.Emit(new ParticleSystem.EmitParams
             {
                 position = point + spray * 0.02f * scale,
@@ -250,6 +252,13 @@ public sealed class RingHitBurst : MonoBehaviour
         }
 
         recycleAt = Time.time + 0.42f;
+    }
+
+    static Color BeamColor(Color beamColor, int index)
+    {
+        if (index % 3 == 0) return beamColor;
+        if (index % 3 == 1) return Color.Lerp(beamColor, new Color(1f, 0.45f, 0.82f, 1f), 0.7f);
+        return Color.white;
     }
 
     void Update()

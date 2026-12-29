@@ -44,6 +44,11 @@ public class RingArena : MonoBehaviour
         if (Application.isPlaying && !GetComponent<RingArenaMask>())
             gameObject.AddComponent<RingArenaMask>();
         Rebuild();
+        if (IsReady)
+        {
+            RingArenaRing.Ensure(this);
+        }
+
         if (gameObject.scene.path == RingBattleBootstrap.Second)
         {
             RingStageTwo.Ensure(this);
@@ -83,6 +88,10 @@ public class RingArena : MonoBehaviour
         Center = new Vector3(pipeBounds.center.x, 0f, pipeBounds.center.z);
         InnerRadius = ComputeInnerRadius(pipeFilter, pipeBounds.center);
         FloorY = floorRenderer.bounds.max.y;
+        if (IsReady)
+        {
+            RingArenaRing.Ensure(this);
+        }
     }
 
     static float ComputeInnerRadius(MeshFilter pipeFilter, Vector3 boundsCenter)

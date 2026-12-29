@@ -108,6 +108,7 @@ public class RingDecoyBall : MonoBehaviour
             return;
         }
 
+        RingLowPoly.ApplyMesh(gameObject, RingLowPoly.Icosahedron());
         Shader shader = Shader.Find("Standard");
         if (shader == null)
         {

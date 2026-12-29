@@ -807,7 +807,12 @@ public class RingPaddle : MonoBehaviour
             var mesh = marker.AddComponent<MeshRenderer>();
             mesh.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mesh.receiveShadows = false;
-            ghostMaterial = new Material(Shader.Find("Ring/Rail"));
+            Shader ghostShader = Shader.Find("Ring/Paddle3D");
+            if (ghostShader == null) ghostShader = Shader.Find("Ring/Rail");
+            ghostMaterial = new Material(ghostShader);
+            if (ghostMaterial.HasProperty("_Opacity")) ghostMaterial.SetFloat("_Opacity", 0.44f);
+            if (ghostMaterial.HasProperty("_ZWrite")) ghostMaterial.SetFloat("_ZWrite", 0f);
+            ghostMaterial.renderQueue = 3000;
             mesh.sharedMaterial = ghostMaterial;
         }
         ghost.gameObject.SetActive(true);
@@ -882,14 +887,6 @@ public class RingPaddle : MonoBehaviour
             return;
         }
 
-        Shader shader = Shader.Find("Standard");
-        if (shader == null)
-        {
-            shader = Shader.Find("Diffuse");
-        }
-
-        Material material = new Material(shader);
-        material.color = new Color(0.2f, 0.55f, 0.95f);
-        renderer.material = material;
+        RingLowPoly.MakeRailPaddle(renderer, new Color(0.2f, 0.55f, 0.95f));
     }
 }

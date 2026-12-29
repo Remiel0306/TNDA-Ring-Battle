@@ -16,7 +16,7 @@ public sealed class RingRimGlow : MonoBehaviour
     readonly float[] widths = new float[MaxHits];
     readonly Vector4[] hits = new Vector4[MaxHits];
     MaterialPropertyBlock properties;
-    Renderer backdrop;
+    Renderer ring;
     RingArena arena;
 
     public static void Pulse(RingArena ringArena, Vector3 hit, float ballRadius)
@@ -42,7 +42,7 @@ public sealed class RingRimGlow : MonoBehaviour
 
     void LateUpdate()
     {
-        if (!ResolveBackdrop()) return;
+        if (!ResolveRing()) return;
 
         float now = Time.time;
         float width = 0.04f;
@@ -60,15 +60,16 @@ public sealed class RingRimGlow : MonoBehaviour
             hits[i] = new Vector4(angles[i], glow, 0f, 0f);
         }
 
-        backdrop.GetPropertyBlock(properties);
+        ring.GetPropertyBlock(properties);
         properties.SetFloat("_RimHitWidth", width);
         properties.SetVectorArray("_RimHits", hits);
-        backdrop.SetPropertyBlock(properties);
+        ring.SetPropertyBlock(properties);
     }
 
     void AddHit(RingArena ringArena, Vector3 hit, float ballRadius)
     {
         arena = ringArena;
+        RingArenaRing.Ensure(ringArena);
         Vector3 offset = hit - ringArena.Center;
         offset.y = 0f;
         float angle = Mathf.Atan2(offset.z, offset.x);
@@ -98,13 +99,14 @@ public sealed class RingRimGlow : MonoBehaviour
         widths[slot] = width;
     }
 
-    bool ResolveBackdrop()
+    bool ResolveRing()
     {
-        if (backdrop != null) return true;
-        GameObject court = GameObject.Find("Orbital Court");
-        if (court == null) return false;
-        backdrop = court.GetComponent<Renderer>();
-        return backdrop != null;
+        if (ring != null) return true;
+        if (arena == null) arena = FindObjectOfType<RingArena>();
+        RingArenaRing visual = RingArenaRing.Ensure(arena);
+        if (visual == null) return false;
+        ring = visual.RingRenderer;
+        return ring != null;
     }
 
     void OnDestroy()

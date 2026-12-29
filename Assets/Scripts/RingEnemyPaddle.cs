@@ -37,6 +37,12 @@ public class RingEnemyPaddle : MonoBehaviour
     void OnEnable()
     {
         angleReady = false;
+        ApplySolidLook();
+    }
+
+    void ApplySolidLook()
+    {
+        RingLowPoly.MakeRailPaddle(GetComponent<Renderer>(), new Color(0.9f, 0.2f, 0.2f));
     }
 
     void Update()

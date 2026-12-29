@@ -135,9 +135,10 @@ public sealed class RingBlackHoleVfx : MonoBehaviour
 
         ParticleSystemRenderer renderer = sparks.GetComponent<ParticleSystemRenderer>();
         renderer.sharedMaterial = sparkMaterial;
-        renderer.renderMode = ParticleSystemRenderMode.Stretch;
-        renderer.lengthScale = 2.8f;
-        renderer.velocityScale = 0.12f;
+        renderer.renderMode = ParticleSystemRenderMode.Mesh;
+        renderer.mesh = RingLowPoly.Tetrahedron();
+        renderer.lengthScale = 1f;
+        renderer.velocityScale = 0f;
         renderer.shadowCastingMode = ShadowCastingMode.Off;
         renderer.receiveShadows = false;
         renderer.sortingOrder = 12;

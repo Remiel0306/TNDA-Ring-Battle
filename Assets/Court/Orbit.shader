@@ -171,24 +171,6 @@ float4 frag(V i):SV_Target{
         c+=smoothstep(1.04,1.31,r)*(debris(p*4.6+float2(t*.015,0),t)+.47*debris(p*10.3-float2(0,t*.034),t));
     }
     c/=1.5;
-    // Interrupted plasma bands with an unbroken hairline at the collision radius.
-    float3 rim=lerp(float3(.12,.83,1),float3(.75,.31,1),.5+.5*cos(2*a+.9));
-    float seg=abs(frac(a*1.909859+.5)-.5);
-    float3 rimLight=rim*(.72*glow(r-1,.003)+.105*glow(r-1,.036));
-    rimLight+=rim*(glow(r-1.018,.005)*step(seg,.415)*.6+glow(r-1.043,.002)*step(seg,.28)*.49);
-    rimLight+=rim*glow(abs(r-1.019)+abs(seg-.45)*.45,.009)*1.6;
-    rimLight+=rim*glow(r-.974,.002)*step(.83,frac(a*15.279))*step(.34,seg)*.55;
-    c+=rimLight/3.0;
-    float hitRadius=max(_RimHitWidth*.5,.0001);
-    float onRing=glow(r-1,.016)+.72*glow(r-1.02,.012)+.48*glow(r-.974,.01);
-    onRing=saturate(onRing*1.55);
-    [unroll] for(int hit=0; hit<5; hit++){
-        float glowAmt=_RimHits[hit].y;
-        float da=abs(atan2(sin(a-_RimHits[hit].x),cos(a-_RimHits[hit].x)+.000001));
-        float along=saturate(1-da/hitRadius);
-        along*=along*step(.001,glowAmt);
-        c+=rim*glowAmt*along*onRing*1.85;
-    }
     if(_Push<.5){
         float holeD=r/max(_Range,.0001);
         c=lerp(float3(0,0,.004),c,smoothstep(.146,.158,holeD));
