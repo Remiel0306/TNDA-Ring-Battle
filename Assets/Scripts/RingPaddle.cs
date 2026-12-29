@@ -60,6 +60,12 @@ public class RingPaddle : MonoBehaviour
             && (RightHeld || WasRightClickedWithin(bufferTime));
     }
     public Vector3 FaceDirection => -transform.forward;
+    public void ClearStun()
+    {
+        stunUntil = 0f;
+        heavyStun = false;
+    }
+
     public bool Stunned => Time.time < stunUntil;
     public bool PowerAiming => powerAiming;
     public float AimSpinDegrees => Mathf.DeltaAngle(angle * Mathf.Rad2Deg, aimAngle * Mathf.Rad2Deg);
@@ -120,6 +126,7 @@ public class RingPaddle : MonoBehaviour
 
     void Update()
     {
+        if (Application.isPlaying && Time.timeScale == 0f) return;
         EnsureArena();
         if (arena == null)
         {

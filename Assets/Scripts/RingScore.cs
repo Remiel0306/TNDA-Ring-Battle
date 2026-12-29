@@ -1,115 +1,144 @@
 using UnityEngine;
 
+// Apply the focus after camera shake and before the arena mask samples the camera.
+[DefaultExecutionOrder(60)]
 [DisallowMultipleComponent]
 public sealed class RingScore : MonoBehaviour
 {
     public int PlayerPoints { get; private set; }
     public int EnemyPoints { get; private set; }
-    public float goalTextSeconds = 1.4f;
-    public float goalFadeSeconds = 0.45f;
-    public bool AnnouncementFinished => !announcing;
+    [Min(1)] public float focusSeconds = 2.6f;
+    [Range(1.2f, 3f)] public float zoom = 2.15f;
+    public const int WinningScore = 5;
+    public bool GameOver { get; private set; }
+    bool DecidingGoal => PlayerPoints >= WinningScore || EnemyPoints >= WinningScore;
+    public bool AnnouncementFinished => !announcing && !GameOver;
+    public bool Focusing => announcing && playerScored;
 
-    GUIStyle label, digits, goalLabel;
-    Font goalFont;
-    bool announcing;
-    bool playerScored;
-    float announceStart;
-    static readonly Color Player = new Color(.24f, .91f, 1f);
-    static readonly Color Enemy = new Color(1f, .26f, .46f);
+    bool announcing, playerScored, skipRequested;
+    float elapsed, duration, speedBefore, sizeBefore;
+    Camera view;
+    Vector3 home, impact;
+    RingBall server;
+    RingScoreView ui;
+    const float ReturnTime = .42f;
 
-    public void Award(bool player)
+    void Start()
     {
+        ui = gameObject.AddComponent<RingScoreView>();
+        ui.SetScore(0, 0);
+    }
+
+    public void ShowGoal(bool player, Vector3 hit, RingBall root)
+    {
+        if (!AnnouncementFinished) return;
         if (player) PlayerPoints++;
         else EnemyPoints++;
-    }
-
-    public void ShowGoal(bool player)
-    {
         playerScored = player;
         announcing = true;
-        announceStart = Time.time;
+        skipRequested = false;
+        elapsed = 0;
+        duration = player ? Mathf.Max(1, focusSeconds) : 1.65f;
+        ui.SetScore(PlayerPoints, EnemyPoints);
+        ui.Show(player, DecidingGoal);
+        if (!player && !DecidingGoal) return;
+
+        server = root;
+        speedBefore = Time.timeScale;
+        Time.timeScale = 0;
+        if (!player) return;
+        view = Camera.main;
+        if (!view) return;
+        if (view.TryGetComponent(out RingCameraShake shake)) shake.StopShake();
+        home = view.transform.position;
+        sizeBefore = view.orthographicSize;
+        impact = hit;
     }
 
-    void Update()
+    void LateUpdate()
     {
-        if (!announcing)
+        if (GameOver)
         {
+            if (Input.GetKeyDown(KeyCode.R)) RestartMatch();
             return;
         }
-
-        if (Time.time - announceStart >= goalTextSeconds + goalFadeSeconds)
+        if (!announcing) return;
+        elapsed += Time.unscaledDeltaTime;
+        if (Focusing && Input.GetKeyDown(KeyCode.Space)) Skip();
+        if (skipRequested && elapsed >= .34f)
+            elapsed = Mathf.Max(elapsed, duration - ReturnTime);
+        if (elapsed >= duration)
         {
-            announcing = false;
-        }
-    }
-
-    void OnGUI()
-    {
-        if (Event.current.type != EventType.Repaint) return;
-        if (label == null)
-        {
-            label = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleLeft,
-                fontSize = 13, fontStyle = FontStyle.Bold, padding = new RectOffset() };
-            digits = new GUIStyle(label) { alignment = TextAnchor.MiddleRight, fontSize = 24 };
-        }
-        Matrix4x4 previous = GUI.matrix;
-        Color tint = GUI.color;
-        float scale = Mathf.Clamp(Screen.height / 850f, .72f, 2f);
-        GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
-        DrawRow(24, Player, "PLAYER", PlayerPoints);
-        DrawRow(66, Enemy, "AI", EnemyPoints);
-        DrawGoalBanner(scale);
-        GUI.color = tint;
-        GUI.matrix = previous;
-    }
-
-    void DrawGoalBanner(float scale)
-    {
-        if (!announcing)
-        {
+            Finish();
             return;
         }
-
-        if (goalLabel == null)
+        float enter = Mathf.SmoothStep(0, 1, elapsed / .34f);
+        float exit = Mathf.SmoothStep(0, 1, (duration - elapsed) / ReturnTime);
+        float weight = enter * exit;
+        if (Focusing && view)
         {
-            goalFont = Font.CreateDynamicFontFromOSFont(
-                new[] { "Microsoft JhengHei", "Microsoft YaHei", "Arial" }, 64);
-            goalLabel = new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleCenter,
-                fontSize = 64,
-                fontStyle = FontStyle.Bold,
-                font = goalFont
-            };
+            var tr = view.transform;
+            float size = sizeBefore / zoom;
+            // Place the scoring ball above the lower-third scorecard.
+            Vector3 pan = Vector3.ProjectOnPlane(impact - home, tr.forward) - tr.up * (.26f * size);
+            tr.position = home + pan * weight;
+            view.orthographicSize = Mathf.Lerp(sizeBefore, size, weight);
         }
-
-        float elapsed = Time.time - announceStart;
-        float fade = elapsed <= goalTextSeconds
-            ? 1f
-            : 1f - Mathf.Clamp01((elapsed - goalTextSeconds) / Mathf.Max(0.01f, goalFadeSeconds));
-        Color color = playerScored ? Player : Enemy;
-        float width = Screen.width / scale;
-        float height = Screen.height / scale;
-        GUI.color = new Color(0.016f, 0.012f, 0.059f, 0.72f * fade);
-        GUI.DrawTexture(new Rect(width * 0.5f - 220f, height * 0.5f - 52f, 440f, 104f), Texture2D.whiteTexture);
-        goalLabel.normal.textColor = new Color(color.r, color.g, color.b, fade);
-        GUI.Label(new Rect(0f, height * 0.5f - 52f, width, 104f),
-            playerScored ? "藍方進球" : "紅方進球", goalLabel);
+        ui.Animate(weight, 1f - elapsed / duration);
     }
 
-    void DrawRow(float y, Color color, string team, int points)
+    public void Skip()
     {
-        GUI.color = new Color(.016f,.012f,.059f,.78f);
-        GUI.DrawTexture(new Rect(24, y, 150, 38), Texture2D.whiteTexture);
-        GUI.color = color;
-        GUI.DrawTexture(new Rect(24, y, 3, 38), Texture2D.whiteTexture);
-        GUI.DrawTexture(new Rect(27, y, 38, 1), Texture2D.whiteTexture);
-        GUI.color = new Color(color.r,color.g,color.b,.32f);
-        GUI.DrawTexture(new Rect(65,y,109,1),Texture2D.whiteTexture);
-        GUI.color = Color.white;
-        label.normal.textColor = color;
-        digits.normal.textColor = Color.white;
-        GUI.Label(new Rect(40, y, 70, 38), team, label);
-        GUI.Label(new Rect(103, y, 58, 38), points.ToString("00"), digits);
+        if (Focusing) skipRequested = true;
+    }
+
+    void Finish()
+    {
+        if (!announcing) return;
+        announcing = false;
+        if (playerScored && view)
+        {
+            view.transform.position = home;
+            view.orthographicSize = sizeBefore;
+        }
+        if (DecidingGoal)
+        {
+            GameOver = true;
+            if (playerScored && server) server.HoldForResult();
+            if (ui) ui.ShowResult(playerScored);
+            return;
+        }
+        if (ui) ui.Hide();
+        if (playerScored) ResumePlay();
+    }
+
+    public void RestartMatch()
+    {
+        if (!GameOver) return;
+        GameOver = false;
+        PlayerPoints = EnemyPoints = 0;
+        ui.SetScore(0, 0);
+        ui.Hide();
+        FindObjectOfType<RingPaddle>()?.ClearStun();
+        FindObjectOfType<RingEnemyPaddle>()?.ClearStun();
+        ResumePlay();
+    }
+
+    void ResumePlay()
+    {
+        Time.timeScale = speedBefore;
+        if (server && server.isActiveAndEnabled) server.EndGoalFocus();
+        server = null;
+    }
+
+    void OnDisable()
+    {
+        if (announcing) Finish();
+        if (GameOver) Time.timeScale = speedBefore;
+    }
+
+    void OnEnable()
+    {
+        if (GameOver) Time.timeScale = 0;
     }
 }

@@ -41,6 +41,7 @@ public class RingEnemyPaddle : MonoBehaviour
 
     void Update()
     {
+        if (Application.isPlaying && Time.timeScale == 0f) return;
         if (!Application.isPlaying)
         {
             return;
@@ -65,6 +66,12 @@ public class RingEnemyPaddle : MonoBehaviour
         MoveTowardTarget();
         ApplyPose();
         ApplyStunColor();
+    }
+
+    public void ClearStun()
+    {
+        stunUntil = 0f;
+        heavyStun = false;
     }
 
     public bool Stunned => Time.time < stunUntil;
@@ -387,5 +394,3 @@ public class RingEnemyPaddle : MonoBehaviour
         return (goalAngle * Mathf.Rad2Deg + clamped) * Mathf.Deg2Rad;
     }
 }
-
-
