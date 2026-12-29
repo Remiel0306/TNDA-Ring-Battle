@@ -221,10 +221,11 @@ public class RingEnemyPaddle : MonoBehaviour
         {
             float paddleError = Mathf.Abs(Mathf.DeltaAngle(angle * Mathf.Rad2Deg, interceptAngle * Mathf.Rad2Deg));
             float aim = 0f;
+            // Lean the return toward the player goal only after the paddle is already on the intercept.
             if (playerGoal != null && paddleError < 12f)
             {
                 float goalDelta = Mathf.DeltaAngle(interceptAngle * Mathf.Rad2Deg, GoalAngle(playerGoal) * Mathf.Rad2Deg);
-                float aimScale = strength == EnemyStrength.Weak ? 0.15f : strength == EnemyStrength.Strong ? 0.45f : 0.3f;
+                float aimScale = strength == EnemyStrength.Weak ? 0.28f : strength == EnemyStrength.Strong ? 0.68f : 0.54f;
                 aim = Mathf.Clamp(goalDelta, -28f, 28f) * aimScale * Mathf.Deg2Rad;
             }
 

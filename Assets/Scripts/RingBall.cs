@@ -94,6 +94,8 @@ public class RingBall : MonoBehaviour
     int boostBounceCount;
     bool playReady;
     bool goalHold;
+    bool serveAfterGoal;
+    bool serveTowardPlayer;
     RingScore scoreboard;
     bool GoalPaused => scoreboard && (scoreboard.Focusing || scoreboard.GameOver);
     BallOwner owner;
@@ -400,6 +402,11 @@ public class RingBall : MonoBehaviour
         skipFrame = Time.frameCount;
     }
 
+    public void ClearServeSide()
+    {
+        serveAfterGoal = false;
+    }
+
     void ClearExtraBalls()
     {
         if (volley == null) return;
@@ -470,13 +477,8 @@ public class RingBall : MonoBehaviour
         SetBallVisible(true);
         PlaceAtCenter();
 
-        Vector2 direction = Random.insideUnitCircle.normalized;
-        if (direction.sqrMagnitude < 0.001f)
-        {
-            direction = Vector2.right;
-        }
-
-        velocity = new Vector3(direction.x, 0f, direction.y) * currentSpeed;
+        Vector3 direction = ServeDirection();
+        velocity = direction * currentSpeed;
         playReady = true;
         TintSides();
     }
@@ -500,11 +502,8 @@ public class RingBall : MonoBehaviour
                         shot.CancelPowerAim(false);
             transform.position = position;
             scoreboard.ShowGoal(playerScored, position, root);
-            if (!playerScored)
-            {
-                root.HoldForResult();
-                root.skipFrame = Time.frameCount;
-            }
+            root.serveAfterGoal = true;
+            root.serveTowardPlayer = !playerScored;
             return true;
         }
 
@@ -1236,6 +1235,29 @@ public class RingBall : MonoBehaviour
             currentSpeed = baseSpeed * SpeedScale;
             aimCurveBoost = false;
         }
+    }
+
+    Vector3 ServeDirection()
+    {
+        EnsureBindings();
+        Transform goal = serveTowardPlayer ? playerGoal : enemyGoal;
+        if (serveAfterGoal && goal != null && arena != null)
+        {
+            Vector3 toward = goal.position - arena.Center;
+            toward.y = 0f;
+            if (toward.sqrMagnitude > 0.0001f)
+            {
+                return toward.normalized;
+            }
+        }
+
+        Vector2 random = Random.insideUnitCircle.normalized;
+        if (random.sqrMagnitude < 0.001f)
+        {
+            random = Vector2.right;
+        }
+
+        return new Vector3(random.x, 0f, random.y);
     }
 
     void PlaceAtCenter()
