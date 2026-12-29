@@ -23,10 +23,30 @@ public sealed class RingScore : MonoBehaviour
     RingScoreView ui;
     const float ReturnTime = .42f;
 
+    const string GuideKey = "TNDA.FirstMatch.v1";
+    public bool ReadingGuide { get; private set; }
+
     void Start()
     {
         ui = gameObject.AddComponent<RingScoreView>();
         ui.SetScore(0, 0);
+        if (PlayerPrefs.GetInt(GuideKey,0) == 0)
+        {
+            ReadingGuide = true;
+            Time.timeScale = 0;
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+            ui.ShowGuide();
+        }
+    }
+
+    void StartMatch()
+    {
+        ReadingGuide = false;
+        ui.HideGuide();
+        Time.timeScale = 1;
+        PlayerPrefs.SetInt(GuideKey,1);
+        PlayerPrefs.Save();
     }
 
     public void ShowGoal(bool player, Vector3 hit, RingBall root)
@@ -63,6 +83,11 @@ public sealed class RingScore : MonoBehaviour
 
     void LateUpdate()
     {
+        if (ReadingGuide)
+        {
+            if (ui.ConfirmGuide()) StartMatch();
+            return;
+        }
         if (GameOver)
         {
             if (Input.GetKeyDown(KeyCode.R)) RestartMatch();
@@ -139,6 +164,7 @@ public sealed class RingScore : MonoBehaviour
 
     void OnDisable()
     {
+        if (ReadingGuide) Time.timeScale = 1;
         if (announcing) Finish();
         if (GameOver) Time.timeScale = speedBefore;
     }

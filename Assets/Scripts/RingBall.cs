@@ -95,7 +95,7 @@ public class RingBall : MonoBehaviour
     bool playReady;
     bool goalHold;
     RingScore scoreboard;
-    bool GoalPaused => scoreboard && (scoreboard.Focusing || scoreboard.GameOver);
+    bool GoalPaused => scoreboard && (scoreboard.ReadingGuide || scoreboard.Focusing || scoreboard.GameOver);
     BallOwner owner;
     bool contactPending;
     float contactTime;
