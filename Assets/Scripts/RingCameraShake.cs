@@ -53,6 +53,13 @@ public class RingCameraShake : MonoBehaviour
         powerShake = power;
     }
 
+    public void StopShake()
+    {
+        shakeUntil = 0;
+        powerShake = false;
+        if (restReady) transform.localPosition = restPosition;
+    }
+
     void LateUpdate()
     {
         if (!restReady)

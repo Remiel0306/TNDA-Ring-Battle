@@ -105,6 +105,7 @@ public class RingPaddle : MonoBehaviour
 
     void Update()
     {
+        if (Application.isPlaying && Time.timeScale == 0f) return;
         EnsureArena();
         if (arena == null)
         {

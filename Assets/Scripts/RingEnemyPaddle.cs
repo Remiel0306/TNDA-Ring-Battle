@@ -41,6 +41,7 @@ public class RingEnemyPaddle : MonoBehaviour
 
     void Update()
     {
+        if (Application.isPlaying && Time.timeScale == 0f) return;
         if (!Application.isPlaying)
         {
             return;
@@ -387,5 +388,3 @@ public class RingEnemyPaddle : MonoBehaviour
         return (goalAngle * Mathf.Rad2Deg + clamped) * Mathf.Deg2Rad;
     }
 }
-
-

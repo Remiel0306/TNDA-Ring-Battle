@@ -2,16 +2,13 @@
 
 一款單人對戰 AI 的 360° 太空球賽。你操控青藍色琉璃拍，沿圓周守住自己的球門。黑洞出現時，把球打進核心就能分三路進攻。換成三角行星後，同一條路線會被斥力推開。
 
-**Unity 2022.3.62f3** · [下載 Galaxy 專案](https://github.com/Remiel0306/TNDA-Ring-Battle/archive/refs/heads/Galaxy.zip) · [主場景](Assets/1.unity) · [更新紀錄](CHANGELOG.md)
+**Unity 2022.3.62f3** · [主場景](Assets/1.unity) · [更新紀錄](CHANGELOG.md)
 
 ![Galaxy 競技場。橙色光圈標示黑洞的吸引範圍，箭頭朝向核心。](Docs/Galaxy/Glass-Arena.png)
 
 ## 啟動遊戲
 
-1. 下載上方 ZIP 並解壓縮，或執行以下指令取得 `Galaxy` 分支。
-   ```sh
-   git clone --branch Galaxy --single-branch https://github.com/Remiel0306/TNDA-Ring-Battle.git TNDA-Galaxy
-   ```
+1. 解壓縮完整專案，找到包含 Assets 的資料夾。
 2. 在 Unity Hub 選擇 **Add → Add project from disk**，選取直接包含 `Assets`、`Packages` 和 `ProjectSettings` 的資料夾。
 3. 使用 Unity **2022.3.62f3** 開啟專案。等套件匯入完成，在 Project 視窗雙擊 `Assets/1.unity`。
 4. 按 **Play**，點一下 **Game** 視窗取得輸入焦點。先移動拍子接住白球，熟悉反彈角度。
@@ -28,7 +25,11 @@
 
 你控制**藍方**，AI 控制**紅方**。拍子碰到球就會自動反彈，球的顏色代表最後擊球的一方。把藍球打進紅門可得 1 分，紅球進藍門則由 AI 得分。白球尚未有球權，碰到球門只會反彈。
 
-多球時只計第一顆進球。得分後，場上與洞內的球都會清空，從中央重新發球。左上角的比分跨回合累計，重新載入場景後歸零。
+多球時只計第一顆進球。得分提示結束後，場上與洞內的球都會清空，從中央重新發球。左上角的比分跨回合累計，重新載入場景後歸零。
+
+## 進球特寫
+
+玩家進球時，鏡頭會移到球進門的位置，放大至 2.15 倍。場上的球、拍子、球門和力場計時會暫停。下方比分卡的進度條走完後自動重新發球，暫停與鏡頭動畫共約 2.6 秒。按空白鍵可提前繼續。AI 得分只會出現短暫的比分卡。
 
 ## 操作
 

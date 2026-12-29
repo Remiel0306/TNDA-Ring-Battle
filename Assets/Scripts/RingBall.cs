@@ -88,6 +88,8 @@ public class RingBall : MonoBehaviour
     int boostBounceCount;
     bool playReady;
     bool goalHold;
+    RingScore scoreboard;
+    bool GoalPaused => scoreboard && scoreboard.Focusing;
     BallOwner owner;
     bool contactPending;
     float contactTime;
@@ -139,7 +141,7 @@ public class RingBall : MonoBehaviour
 
     void LateUpdate()
     {
-        if (!Application.isPlaying || !IsInPlay) return;
+        if (!Application.isPlaying || !IsInPlay || GoalPaused) return;
         if (wake == null) wake = new RingSpinTrail();
         Color team = owner == BallOwner.Player ? PlayerColor :
             owner == BallOwner.Enemy ? EnemyColor : NeutralColor;
@@ -163,6 +165,8 @@ public class RingBall : MonoBehaviour
 
     void Update()
     {
+        if (Application.isPlaying && !scoreboard && arena) scoreboard = arena.GetComponent<RingScore>();
+        if (GoalPaused) return;
         EnsureBindings();
         ApplyScale();
 
@@ -351,6 +355,20 @@ public class RingBall : MonoBehaviour
         paddle = ringPaddle;
     }
 
+    public void EndGoalFocus()
+    {
+        ClearExtraBalls();
+        BeginPlay();
+        skipFrame = Time.frameCount;
+    }
+
+    void ClearExtraBalls()
+    {
+        if (volley == null) return;
+        for (int i = 1; i < volley.Length; i++)
+            if (volley[i]) volley[i].gameObject.SetActive(false);
+    }
+
     void HoldAfterGoal()
     {
         goalHold = true;
@@ -424,17 +442,25 @@ public class RingBall : MonoBehaviour
         Transform target = owner == BallOwner.Player ? enemyGoal : playerGoal;
         if (owner != BallOwner.Neutral && RingBoxHit.Overlaps(target, position, radius))
         {
-            Sound(owner == BallOwner.Player ? RingAudio.Cue.Point : RingAudio.Cue.Lost);
-            RingScore score = arena.GetComponent<RingScore>();
+            scoreboard = arena.GetComponent<RingScore>();
+            if (!scoreboard.AnnouncementFinished) return true;
             bool playerScored = owner == BallOwner.Player;
-            score.Award(playerScored);
-            score.ShowGoal(playerScored);
+            Sound(playerScored ? RingAudio.Cue.Point : RingAudio.Cue.Lost);
             RingBall root = primary ? primary : this;
+            // End slow-motion aiming before recording the pause time scale.
+            root.CancelPowerAim(false);
             if (root.volley != null)
-                for (int i = 1; i < root.volley.Length; i++)
-                    if (root.volley[i]) root.volley[i].gameObject.SetActive(false);
-            root.HoldAfterGoal();
-            root.skipFrame = Time.frameCount;
+                foreach (var shot in root.volley)
+                    if (shot && shot != root && shot.gameObject.activeSelf)
+                        shot.CancelPowerAim(false);
+            transform.position = position;
+            scoreboard.ShowGoal(playerScored, position, root);
+            if (!playerScored)
+            {
+                root.ClearExtraBalls();
+                root.HoldAfterGoal();
+                root.skipFrame = Time.frameCount;
+            }
             return true;
         }
 
@@ -708,7 +734,7 @@ public class RingBall : MonoBehaviour
 
     void CancelPowerAim(bool resumeBounce)
     {
-        if (!powerAiming && Time.timeScale == savedTimeScale)
+        if (!powerAiming)
         {
             HidePowerAimLine();
             return;
