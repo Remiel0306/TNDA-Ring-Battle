@@ -90,6 +90,7 @@ public class RingDecoyBall : MonoBehaviour
             velocity.y = 0f;
         }
 
+        RingRimGlow.Pulse(arena, position, radius);
         CountBounce();
     }
 

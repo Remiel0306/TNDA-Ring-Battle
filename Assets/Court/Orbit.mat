@@ -25,8 +25,13 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
+    - _HoleGlow: 1
+    - _HoleSpin: 1.15
     - _Push: 0
     - _Range: 0.45
+    - _RimHitWidth: 0.04
     - _Warning: 0
-    m_Colors: []
+    m_Colors:
+    - _HoleColorA: {r: 1, g: 0.42, b: 0.82, a: 1}
+    - _HoleColorB: {r: 0.22, g: 0.78, b: 1, a: 1}
   m_BuildTextureStacks: []
