@@ -77,4 +77,51 @@ public static class RingBoxHit
         bool centerInside = Mathf.Abs(local.x) <= 0.5f && Mathf.Abs(local.z) <= 0.5f;
         return centerInside || delta.magnitude < ballRadius;
     }
+
+    // Paddles sit slightly inside the wall. A ball that crosses the inner face
+    // can get trapped in that gap, so push it back to the front of the paddle.
+    public static bool ReleaseBehind(Transform box, ref Vector3 ballPosition, float ballRadius, ref Vector3 ballVelocity)
+    {
+        if (box == null)
+        {
+            return false;
+        }
+
+        Vector3 outward = box.forward;
+        outward.y = 0f;
+        Vector3 right = box.right;
+        right.y = 0f;
+        if (outward.sqrMagnitude < 0.0001f || right.sqrMagnitude < 0.0001f)
+        {
+            return false;
+        }
+
+        outward.Normalize();
+        right.Normalize();
+
+        Vector3 offset = ballPosition - box.position;
+        offset.y = 0f;
+        float halfWidth = Mathf.Abs(box.lossyScale.x) * 0.5f;
+        float halfThickness = Mathf.Abs(box.lossyScale.z) * 0.5f;
+        if (Mathf.Abs(Vector3.Dot(offset, right)) > halfWidth)
+        {
+            return false;
+        }
+
+        float along = Vector3.Dot(offset, outward);
+        if (along <= -halfThickness)
+        {
+            return false;
+        }
+
+        float targetAlong = -halfThickness - ballRadius - 0.002f;
+        ballPosition += outward * (targetAlong - along);
+        if (Vector3.Dot(ballVelocity, outward) > 0f)
+        {
+            ballVelocity = Vector3.Reflect(ballVelocity, -outward);
+            ballVelocity.y = 0f;
+        }
+
+        return true;
+    }
 }

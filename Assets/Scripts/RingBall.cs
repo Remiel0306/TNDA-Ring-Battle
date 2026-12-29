@@ -256,7 +256,19 @@ public class RingBall : MonoBehaviour
             velocity = velocity.normalized * currentSpeed;
         }
 
-        if (paddle != null && paddle.TryHit(ref position, radius, ref velocity))
+        bool freedPlayer = RingBoxHit.ReleaseBehind(paddle != null ? paddle.transform : null, ref position, radius, ref velocity);
+        bool freedEnemy = RingBoxHit.ReleaseBehind(enemyPaddle, ref position, radius, ref velocity);
+        if (freedPlayer || freedEnemy)
+        {
+            position.y = arena.FloorY + radius;
+            KeepInsideArena(ref position);
+            if (velocity.sqrMagnitude > 0.0001f)
+            {
+                velocity = velocity.normalized * currentSpeed;
+            }
+        }
+
+        if (!freedPlayer && paddle != null && paddle.TryHit(ref position, radius, ref velocity))
         {
             Sound(RingAudio.Cue.Paddle);
             bool threatActive = powerThreatBounces > 0;
@@ -298,7 +310,7 @@ public class RingBall : MonoBehaviour
                 FinishPowerPunish();
             }
         }
-        else if (RingBoxHit.TryHit(enemyPaddle, ref position, radius, ref velocity))
+        else if (!freedEnemy && RingBoxHit.TryHit(enemyPaddle, ref position, radius, ref velocity))
         {
             Sound(RingAudio.Cue.Paddle);
             bool threatActive = powerThreatBounces > 0;
