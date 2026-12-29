@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 /// <summary>
 /// Stage 2 center pillar. Five hits sink it and raise three boost paddles.
@@ -9,7 +11,8 @@ public class RingStageTwo : MonoBehaviour
     public int hitsToCharge = 5;
     public float boostSeconds = 15f;
     public float boostScale = 1.12f;
-    public float paddleRadiusRatio = 0.66f;
+    public float paddleRadiusRatio = 0.54f;
+    public float paddleYawOffset = 16f;
     public float moveSeconds = 0.45f;
 
     RingArena arena;
@@ -17,6 +20,9 @@ public class RingStageTwo : MonoBehaviour
     Renderer pillarRenderer;
     Material pillarMaterial;
     readonly Transform[] paddles = new Transform[3];
+    readonly List<PaddleWave> waves = new List<PaddleWave>();
+    static readonly Color FrontColor = new Color(0.22f, 0.52f, 0.95f);
+    static readonly Color BackColor = new Color(0.46f, 0.47f, 0.5f);
     enum Phase
     {
         Pillar,
@@ -108,6 +114,7 @@ public class RingStageTwo : MonoBehaviour
         }
 
         SpinPillar(Time.deltaTime);
+        TickWaves(Time.deltaTime);
         phaseTime += Time.deltaTime;
         float t = Mathf.Clamp01(phaseTime / Mathf.Max(0.05f, moveSeconds));
         switch (phase)
@@ -193,14 +200,199 @@ public class RingStageTwo : MonoBehaviour
         return true;
     }
 
-    public bool TryHitPaddle(Transform paddle, ref Vector3 position, float ballRadius, ref Vector3 velocity)
+    public bool TryPassPaddle(Transform paddle, Vector3 from, Vector3 position, float ballRadius)
     {
         if (phase != Phase.Boost || paddle == null || !paddle.gameObject.activeSelf)
         {
             return false;
         }
 
-        return RingBoxHit.TryHit(paddle, ref position, ballRadius, ref velocity);
+        // Local +Z faces the center. Only a first contact from the outward back counts as a pass.
+        if (paddle.InverseTransformPoint(from).z > 0f || RingBoxHit.Overlaps(paddle, from, ballRadius))
+        {
+            return false;
+        }
+
+        if (RingBoxHit.Overlaps(paddle, position, ballRadius))
+        {
+            return true;
+        }
+
+        Vector3 scale = paddle.lossyScale;
+        Vector3 localFrom = paddle.InverseTransformPoint(from);
+        Vector3 localTo = paddle.InverseTransformPoint(position);
+        float extentX = 0.5f + ballRadius / Mathf.Max(0.0001f, Mathf.Abs(scale.x));
+        float extentZ = 0.5f + ballRadius / Mathf.Max(0.0001f, Mathf.Abs(scale.z));
+        return SegmentHitsBox(localFrom, localTo, extentX, extentZ, out _, out _);
+    }
+
+    public bool TryHitPaddle(Transform paddle, Vector3 from, ref Vector3 position, float ballRadius, ref Vector3 velocity)
+    {
+        if (phase != Phase.Boost || paddle == null || !paddle.gameObject.activeSelf)
+        {
+            return false;
+        }
+
+        // Local +Z faces the center. A ball arriving from the outward back passes through.
+        Vector3 localFrom = paddle.InverseTransformPoint(from);
+        if (localFrom.z <= 0f)
+        {
+            return false;
+        }
+
+        // Still crossing toward the center after a back pass: do not bounce on the front.
+        Vector3 localVelocity = paddle.InverseTransformDirection(velocity);
+        if (localVelocity.z > 0f && RingBoxHit.Overlaps(paddle, from, ballRadius))
+        {
+            return false;
+        }
+
+        if (RingBoxHit.TryHit(paddle, ref position, ballRadius, ref velocity))
+        {
+            return true;
+        }
+
+        return SweepPaddle(paddle, from, ref position, ballRadius, ref velocity);
+    }
+
+    public void PlayPaddleWave(Transform paddle, Vector3 direction)
+    {
+        if (!Application.isPlaying || paddle == null)
+        {
+            return;
+        }
+
+        direction.y = 0f;
+        if (direction.sqrMagnitude < 0.0001f)
+        {
+            direction = paddle.forward;
+            direction.y = 0f;
+        }
+
+        direction.Normalize();
+        GameObject body = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        body.name = "Boost Wave";
+        Collider collider = body.GetComponent<Collider>();
+        if (collider != null)
+        {
+            Destroy(collider);
+        }
+
+        Vector3 origin = paddle.position + direction * (paddle.lossyScale.z * 0.5f + 0.04f);
+        origin.y = arena != null ? arena.FloorY + 0.03f : paddle.position.y;
+        body.transform.position = origin;
+        body.transform.rotation = Quaternion.identity;
+        body.transform.localScale = new Vector3(0.18f, 0.008f, 0.18f);
+
+        Material material = new Material(Shader.Find("Sprites/Default"));
+        material.color = new Color(0.55f, 0.82f, 1f, 0.7f);
+        Renderer renderer = body.GetComponent<Renderer>();
+        renderer.sharedMaterial = material;
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+
+        waves.Add(new PaddleWave
+        {
+            body = body.transform,
+            material = material,
+            direction = direction,
+            origin = origin,
+            age = 0f
+        });
+    }
+
+    static bool SweepPaddle(Transform paddle, Vector3 from, ref Vector3 position, float ballRadius, ref Vector3 velocity)
+    {
+        Vector3 scale = paddle.lossyScale;
+        Vector3 localFrom = paddle.InverseTransformPoint(from);
+        Vector3 localTo = paddle.InverseTransformPoint(position);
+        float extentX = 0.5f + ballRadius / Mathf.Max(0.0001f, Mathf.Abs(scale.x));
+        float extentZ = 0.5f + ballRadius / Mathf.Max(0.0001f, Mathf.Abs(scale.z));
+        if (!SegmentHitsBox(localFrom, localTo, extentX, extentZ, out float hitT, out Vector3 localNormal))
+        {
+            return false;
+        }
+
+        Vector3 hitLocal = Vector3.Lerp(localFrom, localTo, hitT);
+        Vector3 worldNormal = paddle.TransformDirection(localNormal);
+        worldNormal.y = 0f;
+        if (worldNormal.sqrMagnitude < 0.0001f)
+        {
+            return false;
+        }
+
+        worldNormal.Normalize();
+        position = paddle.TransformPoint(hitLocal) + worldNormal * 0.002f;
+        position.y = from.y;
+        velocity = Vector3.Reflect(velocity, worldNormal);
+        velocity.y = 0f;
+        return true;
+    }
+
+    static bool SegmentHitsBox(Vector3 from, Vector3 to, float extentX, float extentZ, out float hitT, out Vector3 normal)
+    {
+        hitT = 0f;
+        normal = Vector3.zero;
+        Vector3 delta = to - from;
+        float tMin = 0f;
+        float tMax = 1f;
+        float nx = 0f;
+        float nz = 0f;
+        if (!ClipAxis(from.x, delta.x, extentX, ref tMin, ref tMax, ref nx) ||
+            !ClipAxis(from.z, delta.z, extentZ, ref tMin, ref tMax, ref nz))
+        {
+            return false;
+        }
+
+        if (tMin <= 0f)
+        {
+            return false;
+        }
+
+        hitT = tMin;
+        normal = PickEntryNormal(from, delta, extentX, extentZ, tMin);
+        return normal.sqrMagnitude > 0f;
+    }
+
+    static Vector3 PickEntryNormal(Vector3 from, Vector3 delta, float extentX, float extentZ, float hitT)
+    {
+        Vector3 hit = from + delta * hitT;
+        float dx = extentX - Mathf.Abs(hit.x);
+        float dz = extentZ - Mathf.Abs(hit.z);
+        if (dx < dz)
+        {
+            return new Vector3(Mathf.Sign(hit.x == 0f ? 1f : hit.x), 0f, 0f);
+        }
+
+        return new Vector3(0f, 0f, Mathf.Sign(hit.z == 0f ? 1f : hit.z));
+    }
+
+    static bool ClipAxis(float start, float delta, float extent, ref float tMin, ref float tMax, ref float normal)
+    {
+        if (Mathf.Abs(delta) < 0.000001f)
+        {
+            return Mathf.Abs(start) <= extent;
+        }
+
+        float enter = (-extent - start) / delta;
+        float exit = (extent - start) / delta;
+        float sign = -1f;
+        if (enter > exit)
+        {
+            float swap = enter;
+            enter = exit;
+            exit = swap;
+            sign = 1f;
+        }
+
+        if (enter > tMin)
+        {
+            tMin = enter;
+            normal = sign;
+        }
+
+        tMax = Mathf.Min(tMax, exit);
+        return tMin <= tMax;
     }
 
     public Transform[] Paddles => paddles;
@@ -215,7 +407,7 @@ public class RingStageTwo : MonoBehaviour
         lastHitTime = Time.time;
         charge = Mathf.Min(hitsToCharge, charge + 1);
         spinSign = -spinSign;
-        currentRadius += 0.04f;
+        currentRadius += 0.08f;
         ApplyPillarScale();
         LastHitSpeedScale = 1.05f + charge * 0.035f;
         PaintPillar();
@@ -236,9 +428,8 @@ public class RingStageTwo : MonoBehaviour
 
         for (int i = 0; i < paddles.Length; i++)
         {
-            Transform paddle = FindOrCreate("Boost Paddle " + (i + 1), PrimitiveType.Cube, new Vector3(0.72f, 0.26f, 0.16f));
-            Renderer renderer = paddle.GetComponent<Renderer>();
-            renderer.material.color = new Color(1f, 0.72f, 0.22f);
+            Transform paddle = FindOrCreate("Boost Paddle " + (i + 1), PrimitiveType.Cube, new Vector3(0.56f, 0.22f, 0.14f));
+            PaintPaddle(paddle);
             paddles[i] = paddle;
         }
     }
@@ -285,6 +476,11 @@ public class RingStageTwo : MonoBehaviour
         }
 
         Place();
+        for (int i = 0; i < paddles.Length; i++)
+        {
+            PaintPaddle(paddles[i]);
+        }
+
         float radius = arena.InnerRadius * paddleRadiusRatio;
         for (int i = 0; i < paddles.Length; i++)
         {
@@ -323,7 +519,7 @@ public class RingStageTwo : MonoBehaviour
             paddles[i].position = position;
             Vector3 toCenter = arena.Center - position;
             toCenter.y = 0f;
-            paddles[i].rotation = Quaternion.LookRotation(toCenter, Vector3.up);
+            paddles[i].rotation = Quaternion.LookRotation(toCenter, Vector3.up) * Quaternion.Euler(0f, paddleYawOffset, 0f);
             paddles[i].gameObject.SetActive(false);
         }
 
@@ -369,7 +565,7 @@ public class RingStageTwo : MonoBehaviour
 
     float PillarSpinSpeed()
     {
-        return spinSign * (50f + charge * 40f);
+        return spinSign * (70f + charge * 70f);
     }
 
     void ApplyPillarScale()
@@ -410,6 +606,93 @@ public class RingStageTwo : MonoBehaviour
         mark.GetComponent<Renderer>().material.color = new Color(1f, 0.92f, 0.45f);
     }
 
+    void PaintPaddle(Transform paddle)
+    {
+        if (paddle == null)
+        {
+            return;
+        }
+
+        Renderer body = paddle.GetComponent<Renderer>();
+        if (body != null)
+        {
+            body.enabled = false;
+        }
+
+        PaintFace(paddle, "Front Face", new Vector3(0f, 0f, 0.25f), FrontColor);
+        PaintFace(paddle, "Back Face", new Vector3(0f, 0f, -0.25f), BackColor);
+    }
+
+    void PaintFace(Transform paddle, string name, Vector3 localPosition, Color color)
+    {
+        Transform face = paddle.Find(name);
+        if (face == null)
+        {
+            GameObject created = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            created.name = name;
+            created.transform.SetParent(paddle, false);
+            Collider collider = created.GetComponent<Collider>();
+            if (collider != null)
+            {
+                if (Application.isPlaying)
+                {
+                    Destroy(collider);
+                }
+                else
+                {
+                    DestroyImmediate(collider);
+                }
+            }
+
+            face = created.transform;
+        }
+
+        face.localPosition = localPosition;
+        face.localRotation = Quaternion.identity;
+        face.localScale = new Vector3(1f, 1f, 0.5f);
+        face.GetComponent<Renderer>().material.color = color;
+    }
+
+    void TickWaves(float dt)
+    {
+        for (int i = waves.Count - 1; i >= 0; i--)
+        {
+            PaddleWave wave = waves[i];
+            if (wave.body == null)
+            {
+                waves.RemoveAt(i);
+                continue;
+            }
+
+            wave.age += dt;
+            float t = Mathf.Clamp01(wave.age / 0.28f);
+            float size = Mathf.Lerp(0.18f, 0.62f, t);
+            wave.body.position = wave.origin + wave.direction * (0.42f * t);
+            wave.body.localScale = new Vector3(size, 0.008f, size);
+            if (wave.material != null)
+            {
+                Color color = wave.material.color;
+                color.a = 0.7f * (1f - t);
+                wave.material.color = color;
+            }
+
+            if (t >= 1f)
+            {
+                Destroy(wave.body.gameObject);
+                if (wave.material != null)
+                {
+                    Destroy(wave.material);
+                }
+
+                waves.RemoveAt(i);
+            }
+            else
+            {
+                waves[i] = wave;
+            }
+        }
+    }
+
     void PaintPillar()
     {
         if (pillarMaterial == null)
@@ -440,5 +723,14 @@ public class RingStageTwo : MonoBehaviour
         properties.SetFloat("_Range", 0.01f);
         properties.SetFloat("_Push", 0f);
         renderer.SetPropertyBlock(properties);
+    }
+
+    struct PaddleWave
+    {
+        public Transform body;
+        public Material material;
+        public Vector3 direction;
+        public Vector3 origin;
+        public float age;
     }
 }

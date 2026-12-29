@@ -99,6 +99,7 @@ public class RingBall : MonoBehaviour
     RingScore scoreboard;
     bool GoalPaused => scoreboard && (scoreboard.ReadingGuide || scoreboard.Focusing || scoreboard.GameOver);
     BallOwner owner;
+    bool playerDirectShot;
     bool contactPending;
     float contactTime;
     int powerBouncesLeft;
@@ -255,6 +256,7 @@ public class RingBall : MonoBehaviour
         {
             Sound(RingAudio.Cue.Wall);
             RegisterBounce();
+            playerDirectShot = false;
             velocity = velocity.normalized * currentSpeed;
         }
 
@@ -280,6 +282,7 @@ public class RingBall : MonoBehaviour
             parryPower = false;
             pendingPowerPunish = punish;
             SetOwner(BallOwner.Player);
+            playerDirectShot = true;
             ShakeCamera();
             if (heavy)
             {
@@ -328,6 +331,7 @@ public class RingBall : MonoBehaviour
             }
 
             SetOwner(BallOwner.Enemy);
+            playerDirectShot = false;
             ShakeCamera();
             if (heavy && enemy != null)
             {
@@ -378,6 +382,7 @@ public class RingBall : MonoBehaviour
         {
             Sound(RingAudio.Cue.Wall);
             RegisterBounce();
+            playerDirectShot = false;
             currentSpeed = Mathf.Min(24f, currentSpeed * stageTwo.LastHitSpeedScale);
             velocity = velocity.normalized * currentSpeed;
         }
@@ -386,11 +391,31 @@ public class RingBall : MonoBehaviour
             Transform[] boostPaddles = stageTwo.Paddles;
             for (int i = 0; i < boostPaddles.Length; i++)
             {
-                if (stageTwo.TryHitPaddle(boostPaddles[i], ref position, radius, ref velocity))
+                if (stageTwo.TryPassPaddle(boostPaddles[i], transform.position, position, radius))
+                {
+                    Sound(RingAudio.Cue.Paddle);
+                    stageTwo.PlayPaddleWave(boostPaddles[i], velocity);
+                    if (owner == BallOwner.Player)
+                    {
+                        currentSpeed = Mathf.Max(0.1f, powerSpeed * SpeedScale - 0.4f);
+                        velocity = velocity.normalized * currentSpeed;
+                    }
+
+                    break;
+                }
+
+                if (stageTwo.TryHitPaddle(boostPaddles[i], transform.position, ref position, radius, ref velocity))
                 {
                     Sound(RingAudio.Cue.Paddle);
                     RegisterBounce();
-                    currentSpeed = Mathf.Max(0.1f, powerSpeed * SpeedScale - 0.4f);
+                    bool boost = owner == BallOwner.Player && playerDirectShot;
+                    playerDirectShot = false;
+                    if (boost)
+                    {
+                        currentSpeed = Mathf.Max(0.1f, powerSpeed * SpeedScale - 0.4f);
+                        stageTwo.PlayPaddleWave(boostPaddles[i], velocity);
+                    }
+
                     velocity = velocity.normalized * currentSpeed;
                     break;
                 }
@@ -497,6 +522,7 @@ public class RingBall : MonoBehaviour
         powerThreatBounces = 0;
         pendingPowerPunish = false;
         SetOwner(BallOwner.Neutral);
+        playerDirectShot = false;
         SetBallVisible(true);
         PlaceAtCenter();
 
@@ -1099,6 +1125,11 @@ public class RingBall : MonoBehaviour
         {
             velocity = velocity.normalized * currentSpeed;
         }
+
+        if (paddle != null)
+        {
+            paddle.Recoil(velocity, false);
+        }
     }
 
     void StartParry()
@@ -1214,6 +1245,7 @@ public class RingBall : MonoBehaviour
         ShakeCameraPower();
         frozen = false;
         SetOwner(BallOwner.Player);
+        playerDirectShot = true;
         BeginBoost((powerSpeed + launchSpeedBonus) * SpeedScale, powerBounceCount);
         parryPower = true;
         powerThreatFrom = BallOwner.Player;
@@ -1225,6 +1257,10 @@ public class RingBall : MonoBehaviour
         float powerMaxSpin = maxSpin * spinScale * powerSpinMultiplier;
         spin = Mathf.Clamp(spin, -powerMaxSpin, powerMaxSpin);
         velocity = direction * currentSpeed;
+        if (paddle != null)
+        {
+            paddle.Recoil(velocity, true);
+        }
     }
 
     void ConsumeThreatBounce()

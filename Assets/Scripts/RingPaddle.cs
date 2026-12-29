@@ -21,9 +21,18 @@ public class RingPaddle : MonoBehaviour
     public float keyDegreesPerSecond = 270f;
     public float stunSpeedScale = 0.35f;
     public float heavyStunSpeedScale = 0.12f;
+    public float powerRecoilSeconds = 0.17f;
+    public float parryRecoilSeconds = 0.4f;
+    public float powerRecoilDegrees = 10f;
+    public float parryRecoilDegrees = 18f;
 
     float stunUntil;
     bool heavyStun;
+    float recoilUntil;
+    float recoilDuration;
+    float recoilStartAngle;
+    float recoilTargetAngle;
+    bool recoilMouseLock;
 
     RingArena arena;
     float angle;
@@ -52,11 +61,12 @@ public class RingPaddle : MonoBehaviour
     public bool PowerReleasedThisFrame { get; private set; }
     public bool RightHeld { get; private set; }
     public bool RightReleasedThisFrame { get; private set; }
-    public bool CanStartPowerAim => !ignorePowerUntilRelease && PowerHeld;
+    public bool CanStartPowerAim => !ignorePowerUntilRelease && PowerHeld && !Recoiling;
 
     public bool CanStartParry(float bufferTime)
     {
-        return !ignoreParryUntilRelease
+        return !Recoiling
+            && !ignoreParryUntilRelease
             && (RightHeld || WasRightClickedWithin(bufferTime));
     }
     public Vector3 FaceDirection => -transform.forward;
@@ -64,9 +74,45 @@ public class RingPaddle : MonoBehaviour
     {
         stunUntil = 0f;
         heavyStun = false;
+        recoilUntil = 0f;
+        recoilMouseLock = false;
     }
 
     public bool Stunned => Time.time < stunUntil;
+    public bool Recoiling => Time.time < recoilUntil;
+
+    public void Recoil(Vector3 ballVelocity, bool parryShot)
+    {
+        if (!angleReady)
+        {
+            return;
+        }
+
+        float seconds = parryShot ? parryRecoilSeconds : powerRecoilSeconds;
+        float degrees = parryShot ? parryRecoilDegrees : powerRecoilDegrees;
+        Vector3 shot = ballVelocity;
+        shot.y = 0f;
+        Vector3 tangent = new Vector3(Mathf.Cos(angle), 0f, -Mathf.Sin(angle));
+        float ballAlong = 0f;
+        if (shot.sqrMagnitude > 0.0001f)
+        {
+            ballAlong = Vector3.Dot(shot.normalized, tangent);
+        }
+
+        // Power shots usually fly toward the center, so the ring component is small.
+        // Always kick a full step opposite the ball's sideways exit.
+        float sign = Mathf.Abs(ballAlong) > 0.02f ? -Mathf.Sign(ballAlong) : 1f;
+        recoilDuration = Mathf.Max(0.01f, seconds);
+        recoilUntil = Time.time + recoilDuration;
+        recoilStartAngle = angle;
+        recoilTargetAngle = angle + sign * degrees * Mathf.Deg2Rad;
+        recoilMouseLock = true;
+        targetAngle = angle;
+        if (ghost)
+        {
+            ghost.gameObject.SetActive(false);
+        }
+    }
     public bool PowerAiming => powerAiming;
     public float AimSpinDegrees => Mathf.DeltaAngle(angle * Mathf.Rad2Deg, aimAngle * Mathf.Rad2Deg);
 
@@ -141,8 +187,30 @@ public class RingPaddle : MonoBehaviour
                 AngularSpeed = 0f;
                 previousAngle = angle;
             }
+            else if (Recoiling)
+            {
+                UpdateControlMode();
+                if (buttonMode)
+                {
+                    ReadKeyboardPower();
+                }
+                else
+                {
+                    ReadMouseClicks();
+                    UpdateCursorLock();
+                }
+
+                ApplyRecoil();
+                UpdateAngularSpeed();
+            }
             else
             {
+                if (recoilMouseLock)
+                {
+                    targetAngle = angle;
+                    recoilMouseLock = false;
+                }
+
                 UpdateControlMode();
                 if (buttonMode)
                 {
@@ -175,6 +243,22 @@ public class RingPaddle : MonoBehaviour
 
         ApplyScale();
         ApplyPose();
+    }
+
+    void ApplyRecoil()
+    {
+        float left = recoilUntil - Time.time;
+        float t = recoilDuration <= 0f ? 1f : 1f - Mathf.Clamp01(left / recoilDuration);
+        t = t * t * (3f - 2f * t);
+        float start = recoilStartAngle * Mathf.Rad2Deg;
+        float target = recoilTargetAngle * Mathf.Rad2Deg;
+        angle = Mathf.LerpAngle(start, target, t) * Mathf.Deg2Rad;
+        targetAngle = angle;
+        recoilMouseLock = true;
+        if (ghost)
+        {
+            ghost.gameObject.SetActive(false);
+        }
     }
 
     void UpdateAngularSpeed()
