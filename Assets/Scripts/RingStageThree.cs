@@ -99,7 +99,6 @@ public class RingStageThree : MonoBehaviour
             return;
         }
 
-        HideOrbitField();
         if (!Application.isPlaying)
         {
             Place();
@@ -634,7 +633,10 @@ public class RingStageThree : MonoBehaviour
         Renderer renderer = target.GetComponent<Renderer>();
         if (renderer != null)
         {
-            renderer.material.color = color;
+            var tint = new MaterialPropertyBlock();
+            renderer.GetPropertyBlock(tint);
+            tint.SetColor("_Color", color);
+            renderer.SetPropertyBlock(tint);
         }
     }
 }

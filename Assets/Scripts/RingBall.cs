@@ -57,6 +57,8 @@ public class RingBall : MonoBehaviour
     Transform enemyGoal;
     RingPillar pocket;
     RingBlackHole blackHole;
+    RingStageTwo stageTwo;
+    RingStageThree stageThree;
     bool inPocket;
     bool orbiting;
     float orbitAngle;
@@ -174,6 +176,7 @@ public class RingBall : MonoBehaviour
 
     void OnEnable()
     {
+        BindStage();
         EnsureBindings();
         if (Application.isPlaying && !ballMaterial) ApplyColor();
         ApplyScale();
@@ -261,13 +264,12 @@ public class RingBall : MonoBehaviour
 
     bool Advance(float dt)
     {
-        if (FindObjectOfType<RingStageThree>() == null)
+        if (!stageThree)
         {
             ApplyBlackHole(dt);
         }
         Vector3 position = transform.position + velocity * dt;
         position.y = arena.FloorY + radius;
-        RingStageThree stageThree = FindObjectOfType<RingStageThree>();
         if (stageThree != null && stageThree.ScoringLocked && RingBoxHit.Overlaps(owner == BallOwner.Player ? enemyGoal : playerGoal, position, radius))
         {
             RingBoxHit.TryHit(owner == BallOwner.Player ? enemyGoal : playerGoal, ref position, radius, ref velocity);
@@ -398,8 +400,7 @@ public class RingBall : MonoBehaviour
                 ConsumeThreatBounce();
             }
         }
-        else if (FindObjectOfType<RingStageThree>() == null && !ignoreField && TryVolley(position)) return false;
-        RingStageTwo stageTwo = FindObjectOfType<RingStageTwo>();
+        else if (!stageThree && !ignoreField && TryVolley(position)) return false;
         if (stageTwo != null && stageTwo.TryHitPillar(ref position, radius, ref velocity, ref spin))
         {
             Sound(RingAudio.Cue.Wall);
@@ -465,6 +466,8 @@ public class RingBall : MonoBehaviour
 
     public void Bind(RingArena ringArena, RingPaddle ringPaddle)
     {
+        // Bootstrap may have created the stage after OnEnable.
+        BindStage();
         arena = ringArena;
         if (ringPaddle != null)
         {
@@ -545,7 +548,6 @@ public class RingBall : MonoBehaviour
                 if (volley[i]) volley[i].gameObject.SetActive(false);
         }
 
-        RingStageThree stageThree = FindObjectOfType<RingStageThree>();
         if (stageThree != null)
         {
             stageThree.ClearRound();
@@ -616,10 +618,9 @@ public class RingBall : MonoBehaviour
         stageHidden = false;
         SetBallVisible(true);
         PlaceAtCenter();
-        RingStageThree openingStage = FindObjectOfType<RingStageThree>();
-        if (openingStage != null)
+        if (stageThree != null)
         {
-            openingStage.MarkClearing(this);
+            stageThree.MarkClearing(this);
         }
 
         Vector3 direction = ServeDirection();
@@ -1599,14 +1600,13 @@ public class RingBall : MonoBehaviour
             pocket = FindObjectOfType<RingPillar>();
         }
 
-        if (FindObjectOfType<RingStageThree>() != null)
-        {
-            blackHole = null;
-        }
-        else if (blackHole == null)
-        {
-            blackHole = FindObjectOfType<RingBlackHole>();
-        }
+    }
+
+    void BindStage()
+    {
+        stageTwo = FindObjectOfType<RingStageTwo>();
+        stageThree = FindObjectOfType<RingStageThree>();
+        blackHole = stageThree ? null : FindObjectOfType<RingBlackHole>();
     }
 
     static RingPaddle FindPlayerPaddle()
@@ -1652,6 +1652,7 @@ public class RingBall : MonoBehaviour
             if (rails)
             {
                 renderer.material.shader = rails;
+                renderer.material.SetFloat("_Striker", target.TryGetComponent(out MeshFilter filter) && filter.sharedMesh && filter.sharedMesh.name == "Striker" ? 1 : 0);
                 renderer.material.SetFloat("_Gate", target.name.EndsWith("Goal") ? 1 : 0);
             }
             renderer.material.color = color;

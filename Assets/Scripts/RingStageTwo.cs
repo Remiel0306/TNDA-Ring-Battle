@@ -80,7 +80,8 @@ public class RingStageTwo : MonoBehaviour
     public void Bind(RingArena ringArena)
     {
         arena = ringArena;
-        if (pillar == null)
+        // Unity can restore the pillar after a domain reload without the readonly paddle array.
+        if (pillar == null || System.Array.Exists(paddles, paddle => !paddle))
         {
             Build();
         }

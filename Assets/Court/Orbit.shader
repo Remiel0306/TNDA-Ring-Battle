@@ -1,5 +1,6 @@
 Shader "Ring/Orbit" {
 Properties {
+    [Toggle] _DeckInset ("Deck center only",Float)=0
     _Push ("Repulsion",Float)=0
     _Range ("Field radius",Float)=.45
     _Warning ("Change warning",Float)=0
@@ -12,12 +13,12 @@ CGPROGRAM
 #pragma fragment frag
 #pragma target 3.0
 #include "UnityCG.cginc"
-float _Push,_Range,_Warning;
+float _Push,_Range,_Warning,_DeckInset;
 struct V {float4 pos:SV_POSITION; float2 p:TEXCOORD0;};
 V vert(appdata_base v){
     V o;
     o.pos=UnityObjectToClipPos(v.vertex);
-    o.p=(v.texcoord.xy-.5)*8;
+    o.p=(v.texcoord.xy-.5)*(_DeckInset>.5 ? .62 : 8);
     return o;
 }
 float hash(float2 p){
@@ -138,6 +139,7 @@ float4 frag(V i):SV_Target{
     float t=_Time.y;
     float r=length(p);
     float a=atan2(p.y,p.x+.000001);
+    if(_DeckInset>.5) clip(.310-r);
     float3 c=voidSky(p,t,r);
     if(r>1.04){
         c=eclipse(c,(p-float2(1.98,.24))/.52,float3(.76,.21,.78));

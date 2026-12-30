@@ -74,6 +74,7 @@ public class RingPaddle : MonoBehaviour
     {
         stunUntil = 0f;
         heavyStun = false;
+        ApplyScale();
         recoilUntil = 0f;
         recoilBack = Vector3.zero;
         recoilOffset = Vector3.zero;
@@ -118,6 +119,7 @@ public class RingPaddle : MonoBehaviour
     public void Stun(float seconds)
     {
         stunUntil = Mathf.Max(stunUntil, Time.time + Mathf.Max(0f, seconds));
+        ApplyScale();
     }
 
     public void HeavyStun(float seconds)
@@ -480,7 +482,8 @@ public class RingPaddle : MonoBehaviour
 
     void ApplyScale()
     {
-        transform.localScale = new Vector3(width, height, thickness);
+        transform.localScale = new Vector3(Stunned ? width * .5f : width, height, thickness);
+        if (ghost) ghost.localScale = transform.localScale;
     }
 
     void OnDisable()
@@ -806,6 +809,7 @@ public class RingPaddle : MonoBehaviour
             mesh.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mesh.receiveShadows = false;
             ghostMaterial = new Material(Shader.Find("Ring/Rail"));
+            ghostMaterial.SetFloat("_Striker", marker.GetComponent<MeshFilter>().sharedMesh.name == "Striker" ? 1 : 0);
             mesh.sharedMaterial = ghostMaterial;
         }
         ghost.gameObject.SetActive(true);
@@ -840,7 +844,7 @@ public class RingPaddle : MonoBehaviour
         Vector3 position = arena.Center + new Vector3(Mathf.Sin(radians), 0f, Mathf.Cos(radians)) * radius;
         position.y = arena.FloorY + height * 0.5f;
         target.position = position;
-        target.rotation = Quaternion.LookRotation(position - arena.Center, Vector3.up);
+        target.rotation = Quaternion.LookRotation(new Vector3(Mathf.Sin(radians), 0f, Mathf.Cos(radians)));
     }
 
     public bool TryHit(ref Vector3 ballPosition, float ballRadius, ref Vector3 ballVelocity)

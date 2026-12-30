@@ -1,4 +1,7 @@
 Shader "Ring/MenuSky" {
+Properties {
+    [PerRendererData] _MainTex ("UI Texture", 2D) = "white" {}
+}
 SubShader {
 Tags { "Queue"="Background" "RenderType"="Opaque" }
 Pass {

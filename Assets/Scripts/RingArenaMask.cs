@@ -15,6 +15,7 @@ public class RingArenaMask : MonoBehaviour
     [Min(0.05f)] public float aimPaddleSpot = 0.09f;
 
     RingArena arena;
+    RingPerimeter perimeter;
     RingBall ball;
     RingPaddle paddle;
     Canvas canvas;
@@ -71,6 +72,7 @@ public class RingArenaMask : MonoBehaviour
         if (arena == null)
         {
             arena = GetComponent<RingArena>();
+            perimeter = FindObjectOfType<RingPerimeter>();
         }
 
         Shader shader = Shader.Find("Ring/ArenaMask");
@@ -118,17 +120,16 @@ public class RingArenaMask : MonoBehaviour
             return;
         }
 
-        float radius = MaskRadius();
-        Vector3 center = arena.Center;
-        center.y = arena.FloorY;
-        Vector3 viewportCenter = camera.WorldToViewportPoint(center);
-        Vector3 viewportX = camera.WorldToViewportPoint(center + Vector3.right * radius);
-        Vector3 viewportZ = camera.WorldToViewportPoint(center + Vector3.forward * radius);
-
+        float radius = perimeter ? RingPerimeter.OuterRadius : MaskRadius();
+        Vector3 center = perimeter ? perimeter.transform.position : arena.Center;
+        float top = perimeter ? perimeter.WallTop : arena.FloorY;
+        float bottom = perimeter ? perimeter.WallBottom : arena.FloorY;
+        // Reconstruct camera rays in arena-relative coordinates, including during goal zoom.
+        Matrix4x4 view = camera.worldToCameraMatrix *
+            Matrix4x4.Translate(new Vector3(center.x, top, center.z));
+        material.SetMatrix("_ClipToArena", (camera.projectionMatrix * view).inverse);
+        material.SetVector("_Bounds", new Vector4(radius, bottom - top, 0, 0));
         material.SetColor("_Color", new Color(0f, 0f, 0f, darkness));
-        material.SetVector("_Center", viewportCenter);
-        material.SetVector("_AxisX", viewportX - viewportCenter);
-        material.SetVector("_AxisY", viewportZ - viewportCenter);
         material.SetFloat("_Softness", softness);
         UpdateAimMask(camera, radius);
     }
@@ -147,6 +148,7 @@ public class RingArenaMask : MonoBehaviour
 
         bool aiming = ball != null && ball.IsPowerAiming;
         material.SetFloat("_Aim", aiming ? 1f : 0f);
+        if (!aiming) return;
         material.SetFloat("_AimDarkness", aimDarkness);
         float inner = arena.InnerRadius / Mathf.Max(0.1f, maskRadius);
         material.SetFloat("_RingInner", Mathf.Clamp(inner, 0.5f, 0.98f));

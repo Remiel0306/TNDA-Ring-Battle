@@ -1,9 +1,7 @@
 Shader "Ring/ArenaMask" {
 Properties {
+    [PerRendererData] _MainTex ("UI Texture", 2D) = "white" {}
     _Color ("Tint", Color) = (0, 0, 0, 0.62)
-    _Center ("Center", Vector) = (0.5, 0.5, 0, 0)
-    _AxisX ("Axis X", Vector) = (0.3, 0, 0, 0)
-    _AxisY ("Axis Y", Vector) = (0, 0.3, 0, 0)
     _Softness ("Softness", Float) = 0.05
     _Aim ("Aim", Float) = 0
     _AimDarkness ("Aim Darkness", Float) = 0.78
@@ -27,9 +25,8 @@ SubShader {
         #include "UnityCG.cginc"
 
         float4 _Color;
-        float4 _Center;
-        float4 _AxisX;
-        float4 _AxisY;
+        float4x4 _ClipToArena;
+        float4 _Bounds;
         float _Softness;
         float _Aim;
         float _AimDarkness;
@@ -101,14 +98,17 @@ SubShader {
 
         float4 frag(V i) : SV_Target {
             float2 uv = i.screen.xy / max(i.screen.w, 0.0001);
-            float2 d = uv - _Center.xy;
-            float det = _AxisX.x * _AxisY.y - _AxisX.y * _AxisY.x;
-            float2 local = 0;
-            if (abs(det) > 0.000001) {
-                local.x = (d.x * _AxisY.y - d.y * _AxisY.x) / det;
-                local.y = (_AxisX.x * d.y - _AxisX.y * d.x) / det;
-            }
-            float radius = length(local);
+            float2 ndc = uv * 2 - 1;
+            float4 nearH = mul(_ClipToArena, float4(ndc,-1,1));
+            float4 midH = mul(_ClipToArena, float4(ndc,0,1));
+            float3 origin = nearH.xyz / nearH.w;
+            float3 ray = midH.xyz / midH.w - origin;
+            // Closest point of the ray between the top and bottom of the rail.
+            float2 slope = ray.xz / min(ray.y,-1e-7);
+            float2 top = origin.xz - slope * origin.y;
+            float2 span = slope * _Bounds.y;
+            float t = saturate(-dot(top,span) / max(dot(span,span),1e-8));
+            float radius = length(top + span*t) / _Bounds.x;
             float softness = max(_Softness, 0.001);
             float outside = smoothstep(1.0, 1.0 + softness, radius);
             float alpha = _Color.a * outside;

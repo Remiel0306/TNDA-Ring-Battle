@@ -21,6 +21,7 @@ public class RingEnemyPaddle : MonoBehaviour
     public float heavyStunSpeedScale = 0.12f;
 
     float stunUntil;
+    float? widthBeforeStun;
     bool heavyStun;
 
     RingArena arena;
@@ -47,6 +48,7 @@ public class RingEnemyPaddle : MonoBehaviour
             return;
         }
 
+        if (widthBeforeStun.HasValue && !Stunned) RestoreWidth();
         EnsureBindings();
         if (arena == null || !arena.IsReady)
         {
@@ -72,6 +74,16 @@ public class RingEnemyPaddle : MonoBehaviour
     {
         stunUntil = 0f;
         heavyStun = false;
+        RestoreWidth();
+    }
+
+    void RestoreWidth()
+    {
+        if (!widthBeforeStun.HasValue) return;
+        Vector3 scale = transform.localScale;
+        scale.x = widthBeforeStun.Value;
+        transform.localScale = scale;
+        widthBeforeStun = null;
     }
 
     public bool Stunned => Time.time < stunUntil;
@@ -79,6 +91,11 @@ public class RingEnemyPaddle : MonoBehaviour
     public void Stun(float seconds)
     {
         stunUntil = Mathf.Max(stunUntil, Time.time + Mathf.Max(0f, seconds));
+        if (!Stunned || widthBeforeStun.HasValue) return;
+        Vector3 scale = transform.localScale;
+        widthBeforeStun = scale.x;
+        scale.x *= .5f;
+        transform.localScale = scale;
     }
 
     public void HeavyStun(float seconds)
@@ -362,7 +379,8 @@ public class RingEnemyPaddle : MonoBehaviour
         Vector3 position = arena.Center + new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle)) * radius;
         position.y = arena.FloorY + transform.lossyScale.y * 0.5f;
         transform.position = position;
-        transform.rotation = Quaternion.LookRotation(position - arena.Center, Vector3.up);
+        // Center is on y=0, not at paddle height. Keep the hit face vertical.
+        transform.rotation = Quaternion.LookRotation(new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle)));
     }
 
     float PaddleRadius()

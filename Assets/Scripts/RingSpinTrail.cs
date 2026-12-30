@@ -71,7 +71,7 @@ public sealed class RingSpinTrail
     public void Flash(Vector3 point, Color team, bool strong)
     {
         if (!sparks) return;
-        int n = strong ? 21 : 9;
+        int n = strong ? 28 : 12;
         for (int j = 0; j < n; j++)
         {
             float a = j * 2.39996f + Time.time;
@@ -79,8 +79,8 @@ public sealed class RingSpinTrail
             var particle = new ParticleSystem.EmitParams {
                 position = point, velocity = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) *
                     (1.1f + 2f * f) * (strong ? 1.4f : 1),
-                startSize = .016f + .023f * f,
-                startLifetime = .115f + f * .17f,
+                startSize = (.021f + .028f * f) * (strong ? 1.25f : 1f),
+                startLifetime = .14f + f * .2f,
                 startColor = Color.Lerp(team, Color.white, f*.85f)
             };
             sparks.Emit(particle, 1);
@@ -101,7 +101,7 @@ public sealed class RingSpinTrail
     public void Draw(Vector3 position, float radius, Color team, float spin)
     {
         float strength = Mathf.Clamp01(Mathf.Abs(spin) / 8f);
-        float lifetime = Mathf.Lerp(.105f, .19f, strength);
+        float lifetime = Mathf.Lerp(.16f, .23f, strength);
         int n = Mathf.Min(count, samples.Length - 1);
         while (n > 0 && Time.time - times[n - 1] > lifetime) n--;
         for (int i = n; i > 0; i--)
@@ -113,14 +113,14 @@ public sealed class RingSpinTrail
         times[0] = Time.time;
         count = n + 1;
         flare.positionCount = count;
-        flare.widthMultiplier = radius * 2.05f;
-        flare.startColor = new Color(team.r,team.g,team.b,.24f);
+        flare.widthMultiplier = radius * 2.35f;
+        flare.startColor = new Color(team.r,team.g,team.b,.43f);
         flare.endColor = new Color(team.r,team.g,team.b,0);
         for(int i=0; i<count; i++) flare.SetPosition(i,samples[i]);
         path.positionCount = count;
         for (int i = 0; i < count; i++) path.SetPosition(i, samples[i]);
-        path.widthMultiplier = radius * (.66f + .36f * strength);
-        path.startColor = Color.Lerp(team, Color.white, .54f);
+        path.widthMultiplier = radius * (.85f + .4f * strength);
+        path.startColor = Color.Lerp(team, Color.white, .68f);
         path.endColor = new Color(team.r, team.g, team.b, 0);
 
         arc.enabled = Mathf.Abs(spin) > .02f;
